@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { WriteClient } from '../client-write.js';
 import { PRIORITIES } from './read.js';
-import { WRITE, run } from './util.js';
+import { READ_ONLY, WRITE, run } from './util.js';
 
 const enc = encodeURIComponent;
 
@@ -194,4 +194,17 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     ? post(`memories/${enc(a.memory_id)}/delete`, {})
     : post(`memories/${enc(a.memory_id)}/toggle`, { is_active: false })
   );
+
+  // La API solo expone los proyectos por POST (tasks.php), por eso viven en el servidor de control.
+  server.registerTool('list_projects', {
+    description: 'Lista los proyectos del tablero (id, nombre, carpeta) e indica cuál está activo. Úsala antes de switch_project.',
+    inputSchema: {},
+    annotations: READ_ONLY,
+  }, () => post('tasks.php', { action: 'list_projects' }));
+
+  server.registerTool('switch_project', {
+    description: 'Cambia el proyecto activo del tablero. Desde ese momento las historias, el sprint y la carpeta de trabajo son los de ese proyecto, para todos los clientes conectados.',
+    inputSchema: { project_id: z.string().min(1).describe('Id del proyecto, tal como lo devuelve list_projects') },
+    annotations: WRITE,
+  }, (a) => post('tasks.php', { action: 'switch_project', project_id: a.project_id }));
 }

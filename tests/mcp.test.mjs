@@ -8,7 +8,7 @@ import { BASE, TOKEN, VIEW_TOKEN, ROOT, newTask } from './helpers.mjs';
 const CONTROL = path.join(ROOT, 'plugin', 'agileforge', 'server', 'agileforge-mcp.mjs');
 const VISTA = path.join(ROOT, 'plugin', 'agileforge-vista', 'server', 'agileforge-vista-mcp.mjs');
 const READ_TOOLS = ['get_overview', 'get_sprint_status', 'list_tasks', 'get_task', 'list_meetings', 'get_meeting', 'list_decisions', 'get_activity', 'get_role_brief', 'list_memories', 'get_memory'];
-const WRITE_TOOLS = ['create_task', 'claim_task', 'update_task_status', 'add_comment', 'submit_for_review', 'review_task', 'start_meeting', 'add_meeting_turn', 'close_meeting', 'record_decision', 'start_sprint', 'remember', 'forget'];
+const WRITE_TOOLS = ['create_task', 'claim_task', 'update_task_status', 'add_comment', 'submit_for_review', 'review_task', 'start_meeting', 'add_meeting_turn', 'close_meeting', 'record_decision', 'start_sprint', 'remember', 'forget', 'list_projects', 'switch_project'];
 
 /** Cliente MCP mínimo por stdio (JSON-RPC delimitado por saltos de línea). */
 function connect(bundle, extraEnv) {
@@ -123,6 +123,30 @@ test('MCP de control: crea y lee una historia contra el tablero', async () => {
     assert.equal(doneAfterQa.isError, true, 'el MCP completó una historia directamente con firma humana activa');
     const moveAfterQa = await mcp.call('update_task_status', { task_id: t.id, status: 'backlog' });
     assert.equal(moveAfterQa.isError, true, 'el MCP movió una historia con qa_approved');
+  } finally {
+    mcp.close();
+  }
+});
+
+test('MCP de control: lista los proyectos y cambia el proyecto activo', async () => {
+  const mcp = connect(CONTROL, { AGILEFORGE_API_TOKEN: TOKEN });
+  try {
+    await mcp.init();
+    const listed = await mcp.call('list_projects');
+    assert.equal(listed.isError, false, listed.text.slice(0, 200));
+    const projects = JSON.parse(listed.text).projects;
+    const active = projects.find((p) => Number(p.active) === 1);
+    assert.ok(active, 'list_projects no indica el proyecto activo');
+
+    const missing = await mcp.call('switch_project', { project_id: 'proyecto_inexistente_123' });
+    assert.equal(missing.isError, true, 'switch_project aceptó un proyecto que no existe');
+
+    // Se cambia al mismo proyecto activo para no alterar el estado del resto de pruebas
+    const same = await mcp.call('switch_project', { project_id: active.id });
+    assert.equal(same.isError, false, same.text.slice(0, 200));
+    assert.equal(JSON.parse(same.text).project.id, active.id);
+    const after = JSON.parse((await mcp.call('list_projects')).text).projects.filter((p) => Number(p.active) === 1);
+    assert.deepEqual(after.map((p) => p.id), [active.id]);
   } finally {
     mcp.close();
   }
