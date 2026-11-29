@@ -14,6 +14,7 @@ capabilities:
   - can_submit_evidence
 skills:
   - creative-product-innovator
+  - hallmark
   - ui-polish
 ---
 

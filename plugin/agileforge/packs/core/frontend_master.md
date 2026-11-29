@@ -13,6 +13,7 @@ capabilities:
   - can_claim_tasks
   - can_submit_evidence
 skills:
+  - hallmark
   - ui-polish
   - design-system
   - responsive-design
