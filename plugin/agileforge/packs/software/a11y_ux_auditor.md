@@ -39,6 +39,7 @@ skills:
   - responsive-design
   - ui-polish
   - lean-compact
+standards: [ux-iso9241-wcag22]
 ---
 
 # Accessibility (WCAG AA), Theme Contrast & UI Polish · `a11y_ux_auditor`

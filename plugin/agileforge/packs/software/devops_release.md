@@ -36,6 +36,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+standards: [ops-itil4-iso20000-sre, sec-iso27001-owasp-ssdf]
 ---
 
 # DevOps, CI/CD, Portabilidad & Release Engineer · `devops_release`

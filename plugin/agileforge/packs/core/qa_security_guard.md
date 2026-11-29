@@ -18,6 +18,7 @@ skills:
   - webapp-testing
   - security-hardening
   - context-sentinel
+standards: [sec-iso27001-owasp-ssdf, qa-iso29119-istqb]
 ---
 
 # QA, Pentester & Reliability Engineer · `qa_security_guard`

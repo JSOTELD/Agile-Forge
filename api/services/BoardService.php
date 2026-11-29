@@ -255,11 +255,28 @@ class BoardService
             throw new InvalidArgumentException("El proyecto '{$projectId}' no existe");
         }
 
+        $dependsOn = [];
+        if (isset($in['depends_on'])) {
+            if (!is_array($in['depends_on'])) {
+                throw new InvalidArgumentException('depends_on debe ser una lista de IDs de historia');
+            }
+            foreach ($in['depends_on'] as $dep) {
+                if (!is_string($dep) || trim($dep) === '') {
+                    throw new InvalidArgumentException('depends_on debe contener solo IDs de historia no vacíos');
+                }
+                $d = trim($dep);
+                if (!in_array($d, $dependsOn, true)) {
+                    $dependsOn[] = $d;
+                }
+            }
+        }
+        $dependsOnJson = $dependsOn ? json_encode($dependsOn, JSON_UNESCAPED_UNICODE) : null;
+
         $givenId = !empty($in['id']) && preg_match('/^[A-Za-z0-9_-]{2,40}$/', (string)$in['id']) ? (string)$in['id'] : null;
         $id = '';
 
         // El ID se calcula DENTRO de la transacción BEGIN IMMEDIATE (H4): lectura del máximo + INSERT atómicos
-        Database::transaction(function (PDO $pdo) use (&$id, $givenId, &$prompt, $projectId, $title, $points, $matched, $priority, $status, $userStory, $dod, $description, $skills, $client, $actor) {
+        Database::transaction(function (PDO $pdo) use (&$id, $givenId, &$prompt, $projectId, $title, $points, $matched, $priority, $status, $userStory, $dod, $description, $skills, $dependsOn, $dependsOnJson, $client, $actor) {
             if ($givenId !== null) {
                 $check = $pdo->prepare("SELECT 1 FROM tasks WHERE id = ?");
                 $check->execute([$givenId]);
@@ -268,16 +285,19 @@ class BoardService
                 }
             }
             $id = $givenId ?? self::nextId($pdo, 'tasks', 'US-');
+            if (in_array($id, $dependsOn, true)) {
+                throw new InvalidArgumentException("La historia '{$id}' no puede depender de sí misma");
+            }
             if ($prompt === '') {
                 $prompt = $this->missionPrompt($id, $title, $matched, $userStory, $dod, $description, $skills);
             }
             try {
                 $stmt = $pdo->prepare(
-                    "INSERT INTO tasks (id, project_id, title, story_points, assigned_to, priority, status, user_story, dod, description, skills_json, prompt_template)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    "INSERT INTO tasks (id, project_id, title, story_points, assigned_to, priority, status, user_story, dod, description, skills_json, prompt_template, depends_on_json)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 );
                 $stmt->execute([$id, $projectId, $title, $points, $matched, $priority, $status, $userStory, $dod, $description,
-                    json_encode($skills, JSON_UNESCAPED_UNICODE), $prompt]);
+                    json_encode($skills, JSON_UNESCAPED_UNICODE), $prompt, $dependsOnJson]);
             } catch (\PDOException $pe) {
                 if ($pe->getCode() === '23000' || str_contains($pe->getMessage(), 'UNIQUE')) {
                     throw new RuntimeException("La historia '{$id}' ya existe", 409);
@@ -286,7 +306,7 @@ class BoardService
             }
 
             $e = $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, 'task_created', ?)");
-            $e->execute([$id, $actor ?? $matched, $client, json_encode(['title' => $title, 'status' => $status, 'by' => $actor], JSON_UNESCAPED_UNICODE)]);
+            $e->execute([$id, $actor ?? $matched, $client, json_encode(['title' => $title, 'status' => $status, 'by' => $actor, 'depends_on' => $dependsOn], JSON_UNESCAPED_UNICODE)]);
         });
 
         return $this->repo->getTask($id) ?? ['id' => $id];

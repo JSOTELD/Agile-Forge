@@ -35,6 +35,7 @@ skills:
   - dependency-mapping
   - context-sentinel
   - lean-compact
+standards: [docs-diataxis-iso30401]
 ---
 
 # Knowledge Graph & Obsidian Vault Curator · `graph_curator`

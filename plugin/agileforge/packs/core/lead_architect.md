@@ -18,6 +18,7 @@ skills:
   - codebase-design
   - domain-modeling
   - clean-code
+standards: [arch-iso25010-42010, sec-iso27001-owasp-ssdf]
 ---
 
 # Chief Software Architect · `lead_architect`

@@ -32,6 +32,7 @@ skills:
   - mutation-verifier
   - context-sentinel
   - lean-compact
+standards: [qa-iso29119-istqb]
 ---
 
 # Independent Adversarial Tester · `tester`

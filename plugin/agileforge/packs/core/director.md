@@ -20,6 +20,7 @@ skills:
   - director-priorizacion-valor
   - agile-project-manager
   - context-sentinel
+standards: [gov-cobit-iso38500, pm-iso21502-iso31000, marketing-jtbd-aarrr, legal-iso27701-iso42001-oss]
 ---
 
 # Director General & Estratega · `director`

@@ -17,6 +17,7 @@ skills:
   - database-optimization
   - security-hardening
   - clean-code
+standards: [arch-iso25010-42010, sec-iso27001-owasp-ssdf, data-iso25012-perf]
 ---
 
 # Backend Architect & Database Engineer · `backend_architect`

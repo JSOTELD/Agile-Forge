@@ -17,6 +17,7 @@ skills:
   - ui-polish
   - design-system
   - responsive-design
+standards: [ux-iso9241-wcag22]
 ---
 
 # Frontend & UI/UX Specialist · `frontend_master`

@@ -16,6 +16,7 @@ capabilities:
 skills:
   - compliance-sentinel
   - legal-frameworks
+standards: [legal-iso27701-iso42001-oss]
 ---
 
 # Legal & Compliance Counsel · `legal_counsel`

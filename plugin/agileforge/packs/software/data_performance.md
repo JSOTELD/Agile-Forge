@@ -38,6 +38,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+standards: [data-iso25012-perf, ops-itil4-iso20000-sre]
 ---
 
 # Database, Migrations & Performance Engineer · `data_performance`

@@ -1,7 +1,14 @@
-export type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
+export type ToolResult = {
+  content: { type: 'text'; text: string }[];
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+};
 
 export function ok(data: unknown): ToolResult {
   const text = typeof data === 'string' ? data : JSON.stringify(data);
+  if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
+    return { content: [{ type: 'text', text }], structuredContent: data as Record<string, unknown> };
+  }
   return { content: [{ type: 'text', text }] };
 }
 
@@ -10,7 +17,7 @@ export function fail(err: unknown): ToolResult {
   return { content: [{ type: 'text', text: `Error: ${msg}` }], isError: true };
 }
 
-/** Ejecuta y devuelve JSON compacto; cualquier excepción pasa a isError con mensaje accionable. */
+/** Ejecuta y devuelve JSON compacto + structuredContent; cualquier excepción pasa a isError con mensaje accionable. */
 export async function run(fn: () => Promise<unknown>, strip: string[] = []): Promise<ToolResult> {
   try {
     const data: any = await fn();
@@ -23,5 +30,6 @@ export async function run(fn: () => Promise<unknown>, strip: string[] = []): Pro
   }
 }
 
-export const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
+export const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false } as const;
 export const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+export const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;

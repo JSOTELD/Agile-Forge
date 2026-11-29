@@ -318,6 +318,25 @@ class Database
 
         CREATE INDEX IF NOT EXISTS idx_decisions_project
         ON decisions(project_id);
+
+        CREATE TABLE IF NOT EXISTS file_leases (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id TEXT NOT NULL DEFAULT 'default',
+            task_id TEXT NOT NULL,
+            role_key TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            branch TEXT,
+            worktree_path TEXT,
+            expires_at DATETIME NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(project_id, file_path)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_file_leases_task
+        ON file_leases(task_id);
+
+        CREATE INDEX IF NOT EXISTS idx_file_leases_expires
+        ON file_leases(expires_at);
 SQL;
 
         $pdo->exec($sql);
@@ -332,6 +351,11 @@ SQL;
         self::addColumnIfMissing($pdo, 'sprints', 'ends_at', 'DATETIME');
         // Presupuesto de costos por sprint (USD)
         self::addColumnIfMissing($pdo, 'sprints', 'budget_usd', 'REAL DEFAULT 0.0');
+        // Coordinación multi-agente: dependencias entre historias, handoffs estructurados, plan gate y metadatos git/worktree
+        self::addColumnIfMissing($pdo, 'tasks', 'depends_on_json', 'TEXT');
+        self::addColumnIfMissing($pdo, 'tasks', 'handoff_json', 'TEXT');
+        self::addColumnIfMissing($pdo, 'tasks', 'git_meta_json', 'TEXT');
+        self::addColumnIfMissing($pdo, 'tasks', 'plan_json', 'TEXT');
         self::backfillSprintEnds($pdo);
         self::repairBoardData($pdo);
         self::seedSoftwarePackRoles($pdo);

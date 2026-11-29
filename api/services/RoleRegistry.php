@@ -349,7 +349,7 @@ final class RoleRegistry
         if (isset($data['color']) && !in_array($data['color'], self::COLORS, true)) {
             $e[] = '«color» debe ser ' . implode(', ', self::COLORS) . '.';
         }
-        foreach (['tools', 'disallowedTools', 'skills'] as $k) {
+        foreach (['tools', 'disallowedTools', 'skills', 'standards'] as $k) {
             if (isset($data[$k]) && !is_array($data[$k])) {
                 $e[] = "«{$k}» debe ser una lista.";
             }

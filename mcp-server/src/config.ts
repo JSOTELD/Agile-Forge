@@ -10,6 +10,36 @@ import path from 'path';
 
 export type Mode = 'control' | 'vista';
 
+export type ToolsetGroup = 'tasks' | 'memory' | 'meetings' | 'decisions' | 'projects' | 'sprint' | 'roles' | 'search' | 'leases' | 'standards';
+
+const TOOLSET_PRESETS: Record<string, ToolsetGroup[]> = {
+  dev: ['tasks', 'leases', 'memory', 'search', 'roles', 'sprint', 'standards'],
+  qa: ['tasks', 'memory', 'search', 'decisions', 'roles', 'leases', 'standards'],
+  pm: ['tasks', 'sprint', 'meetings', 'decisions', 'memory', 'projects', 'search', 'roles', 'standards'],
+  observer: ['tasks', 'sprint', 'meetings', 'decisions', 'memory', 'search', 'leases', 'standards'],
+};
+
+const VALID_GROUPS = new Set<string>(['tasks', 'memory', 'meetings', 'decisions', 'projects', 'sprint', 'roles', 'search', 'leases', 'standards']);
+
+export function parseToolsets(raw: string): Set<string> | null {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned || cleaned === 'all' || cleaned === 'full' || cleaned === '*') return null;
+  const out = new Set<string>();
+  for (const part of cleaned.split(',').map((s) => s.trim()).filter(Boolean)) {
+    if (part === 'all' || part === 'full' || part === '*') return null;
+    if (TOOLSET_PRESETS[part]) {
+      for (const g of TOOLSET_PRESETS[part]) out.add(g);
+    } else if (VALID_GROUPS.has(part)) {
+      out.add(part);
+    }
+  }
+  return out.size > 0 ? out : null;
+}
+
+export function toolsetEnabled(cfg: Config, group: ToolsetGroup): boolean {
+  return cfg.toolsets === null || cfg.toolsets.has(group);
+}
+
 export interface Config {
   mode: Mode;
   apiUrl: string;
@@ -19,6 +49,8 @@ export interface Config {
   tokenKind: 'completo' | 'vista' | 'ninguno';
   client: string;
   engineTools: boolean;
+  toolsets: Set<string> | null;
+  toolsetsRaw: string;
 }
 
 export const DEFAULT_API_URL = 'http://localhost/Open-to-code/api';
@@ -159,6 +191,9 @@ export function loadConfig(mode: Mode): Config {
     urlOrigin = 'valor por defecto';
   }
 
+  const toolsetsRaw = clean(env.AGILEFORGE_TOOLSETS);
+  const toolsets = parseToolsets(toolsetsRaw);
+
   return {
     mode,
     apiUrl: url.replace(/\/+$/, ''),
@@ -168,6 +203,8 @@ export function loadConfig(mode: Mode): Config {
     tokenKind,
     client: clean(env.AGILEFORGE_CLIENT) || 'claude-code',
     engineTools: clean(env.AGILEFORGE_ENGINE_TOOLS).toLowerCase() === 'on',
+    toolsets,
+    toolsetsRaw: toolsets ? [...toolsets].sort().join(',') : 'all',
   };
 }
 

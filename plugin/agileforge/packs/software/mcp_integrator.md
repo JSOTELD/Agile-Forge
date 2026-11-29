@@ -40,6 +40,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+standards: [docs-diataxis-iso30401, sec-iso27001-owasp-ssdf]
 ---
 
 # MCP, API Contracts & Multi-Host Integrator · `mcp_integrator`

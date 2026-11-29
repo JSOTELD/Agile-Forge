@@ -165,8 +165,14 @@ class RoleController
         }, $rawMemories);
 
         $systemPrompt = "Eres {$role['name']} ({$role['alias']}) en AgileForge. Tu especialidad es {$role['specialty']}. Opera bajo la normativa de {$jurisdiction['country_name']} {$jurisdiction['flag']}.";
-        $caps = \AgileForge\Services\RoleRegistry::forProject($this->repo->getActiveProject() ?: null)->capabilities($role['id']);
+        $reg = \AgileForge\Services\RoleRegistry::forProject($this->repo->getActiveProject() ?: null);
+        $caps = $reg->capabilities($role['id']);
+        $roleDef = $reg->get($role['id']);
+        $standards = array_values(array_map('strval', (array)($roleDef['standards'] ?? [])));
         $systemPrompt .= ' Capacidades en el tablero: ' . ($caps ? implode(', ', $caps) : 'ninguna (solo lectura y comentarios)') . '.';
+        if (!empty($standards)) {
+            $systemPrompt .= ' Estándares de referencia bajo demanda (consultar con get_standard cuando aplique): ' . implode(', ', $standards) . '.';
+        }
         if (!empty($compactMemories)) {
             $systemPrompt .= "\n\nMemoria contextual previa del rol en este proyecto:\n";
             foreach ($compactMemories as $cm) {
@@ -184,6 +190,7 @@ class RoleController
             'ai_provider'        => $role['ai_provider'],
             'description'        => $role['description'],
             'active_skills'      => $skillsInfo,
+            'standards'          => $standards,
             'legal_jurisdiction' => $jurisdiction,
             'memories'           => $compactMemories,
             'system_prompt'      => $systemPrompt,

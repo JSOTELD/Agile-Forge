@@ -16,6 +16,7 @@ capabilities:
 skills:
   - agile-project-manager
   - context-sentinel
+standards: [pm-iso21502-iso31000, gov-cobit-iso38500]
 ---
 
 # Project Manager & Scrum Master · `project_manager`
