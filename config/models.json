@@ -1,0 +1,244 @@
+{
+  "providers": {
+    "anthropic": {
+      "id": "anthropic",
+      "name": "Anthropic Claude",
+      "env_key": "ANTHROPIC_API_KEY",
+      "icon": "🟣",
+      "badge_color": "bg-purple-950/70 text-purple-300 border-purple-500/30",
+      "default_model": "claude-opus-5-5",
+      "endpoint": "https://api.anthropic.com/v1/messages",
+      "models": [
+        {
+          "id": "claude-fable-5-2",
+          "name": "Claude Fable 5.2",
+          "context_window": 1000000,
+          "max_output": 128000,
+          "input_cost_per_m": 10.0,
+          "output_cost_per_m": 50.0,
+          "recommended_for": "Dirección General, Consejo de Mesa y razonamiento agéntico de máxima frontera"
+        },
+        {
+          "id": "claude-fable-5-1",
+          "name": "Claude Fable 5.1",
+          "context_window": 1000000,
+          "max_output": 128000,
+          "input_cost_per_m": 10.0,
+          "output_cost_per_m": 50.0,
+          "recommended_for": "Razonamiento muy exigente y trabajo agéntico de largo aliento"
+        },
+        {
+          "id": "claude-opus-5-5",
+          "name": "Claude Opus 5.5",
+          "context_window": 1000000,
+          "max_output": 128000,
+          "input_cost_per_m": 4.0,
+          "output_cost_per_m": 20.0,
+          "recommended_for": "Dirección, decisiones, arquitectura crítica y auditorías"
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5",
+          "context_window": 1000000,
+          "max_output": 128000,
+          "input_cost_per_m": 2.0,
+          "output_cost_per_m": 10.0,
+          "recommended_for": "Scrum Master, desarrollo backend/frontend y refactorización"
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "name": "Claude Haiku 5.5",
+          "context_window": 1000000,
+          "max_output": 128000,
+          "input_cost_per_m": 0.1,
+          "output_cost_per_m": 0.5,
+          "recommended_for": "Daily, clasificación rápida y tareas ligeras (precio desde)"
+        }
+      ],
+      "pricing_source": "https://platform.claude.com/docs/en/models/overview (consultado 2026-11-08)"
+    },
+    "openai": {
+      "id": "openai",
+      "name": "OpenAI GPT",
+      "env_key": "OPENAI_API_KEY",
+      "icon": "🟢",
+      "badge_color": "bg-emerald-950/70 text-emerald-300 border-emerald-500/30",
+      "default_model": "gpt-6.1-sol",
+      "endpoint": "https://api.openai.com/v1/responses",
+      "models": [
+        {
+          "id": "gpt-6-astra",
+          "name": "GPT-6 Astra",
+          "context_window": 400000,
+          "input_cost_per_m": 10.0,
+          "output_cost_per_m": 50.0,
+          "recommended_for": "Máxima capacidad de OpenAI para problemas difíciles"
+        },
+        {
+          "id": "gpt-6.1-sol",
+          "name": "GPT-6.1 Sol",
+          "context_window": 400000,
+          "input_cost_per_m": 2.0,
+          "output_cost_per_m": 10.0,
+          "recommended_for": "Frontend, APIs REST y trabajo general"
+        },
+        {
+          "id": "gpt-6.1-terra",
+          "name": "GPT-6.1 Terra",
+          "context_window": 400000,
+          "input_cost_per_m": 1.0,
+          "output_cost_per_m": 5.0,
+          "recommended_for": "Equilibrio entre costo y calidad"
+        },
+        {
+          "id": "gpt-6-luna",
+          "name": "GPT-6 Luna",
+          "context_window": 400000,
+          "input_cost_per_m": 0.1,
+          "output_cost_per_m": 0.5,
+          "recommended_for": "Tareas rápidas y validaciones livianas"
+        }
+      ],
+      "pricing_source": "https://developers.openai.com/api/docs/pricing (consultado 2026-11-08, tarifa Standard)"
+    },
+    "google": {
+      "id": "google",
+      "name": "Google Gemini",
+      "env_key": "GEMINI_API_KEY",
+      "icon": "✨",
+      "badge_color": "bg-blue-950/70 text-blue-300 border-blue-500/30",
+      "default_model": "gemini-4-hydrogen",
+      "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+      "models": [
+        {
+          "id": "gemini-4-argon",
+          "name": "Gemini 4 Argon",
+          "context_window": 1000000,
+          "max_output": 128000,
+          "input_cost_per_m": 4.0,
+          "output_cost_per_m": 20.0,
+          "recommended_for": "Dirección General, Arquitectura Principal, Tester y razonamiento agéntico de máxima frontera"
+        },
+        {
+          "id": "gemini-4-hydrogen",
+          "name": "Gemini 4 Hydrogen",
+          "context_window": 1000000,
+          "max_output": 128000,
+          "input_cost_per_m": 1.5,
+          "output_cost_per_m": 7.5,
+          "recommended_for": "Ingeniería Backend/Frontend, Auditoría QA/Seguridad y Curación de Grafos"
+        },
+        {
+          "id": "gemini-3.8-flash",
+          "name": "Gemini 3.8 Flash",
+          "context_window": 1000000,
+          "max_output": 64000,
+          "input_cost_per_m": 0.25,
+          "output_cost_per_m": 1.5,
+          "recommended_for": "Scrum Master, Dirección Creativa, Compliance Legal y coordinación ágil de baja latencia"
+        },
+        {
+          "id": "gemini-3-flash-preview",
+          "name": "Gemini 3 Flash",
+          "context_window": 1000000,
+          "max_output": 64000,
+          "input_cost_per_m": 0.5,
+          "output_cost_per_m": 3.0,
+          "recommended_for": "Rápido y con nivel gratuito: creatividad, contenido y tareas generales"
+        },
+        {
+          "id": "gemini-3.1-pro-preview",
+          "name": "Gemini 3.1 Pro",
+          "context_window": 1000000,
+          "max_output": 64000,
+          "input_cost_per_m": 2.0,
+          "output_cost_per_m": 12.0,
+          "recommended_for": "Razonamiento complejo y ventana de contexto masiva"
+        },
+        {
+          "id": "gemini-3.1-flash-lite",
+          "name": "Gemini 3.1 Flash-Lite",
+          "context_window": 1000000,
+          "max_output": 64000,
+          "input_cost_per_m": 0.25,
+          "output_cost_per_m": 1.5,
+          "recommended_for": "Tareas ligeras de alto volumen al menor costo"
+        },
+        {
+          "id": "gemini-2.5-pro",
+          "name": "Gemini 2.5 Pro",
+          "context_window": 1000000,
+          "max_output": 64000,
+          "input_cost_per_m": 1.25,
+          "output_cost_per_m": 10.0,
+          "recommended_for": "Razonamiento profundo y compatibilidad con flujos Gemini 2.5 Pro"
+        },
+        {
+          "id": "gemini-2.5-flash",
+          "name": "Gemini 2.5 Flash",
+          "context_window": 1000000,
+          "max_output": 64000,
+          "input_cost_per_m": 0.3,
+          "output_cost_per_m": 2.5,
+          "recommended_for": "Ejecución rápida y económica con compatibilidad Gemini 2.5 Flash"
+        }
+      ],
+      "pricing_source": "https://ai.google.dev/gemini-api/docs/gemini-3 (consultado 2026-11-15; incluye serie Gemini 4 Argon/Hydrogen y 3.8 Flash)"
+    },
+    "deepseek": {
+      "id": "deepseek",
+      "name": "DeepSeek AI",
+      "env_key": "DEEPSEEK_API_KEY",
+      "icon": "🐳",
+      "badge_color": "bg-cyan-950/70 text-cyan-300 border-cyan-500/30",
+      "default_model": "deepseek-flash",
+      "endpoint": "https://api.deepseek.com/chat/completions",
+      "models": [
+        {
+          "id": "deepseek-flash",
+          "name": "DeepSeek V4.1 Flash",
+          "context_window": 1048576,
+          "input_cost_per_m": 0.3,
+          "output_cost_per_m": 1.2,
+          "recommended_for": "Código general, QA y razonamiento a muy bajo costo"
+        },
+        {
+          "id": "deepseek-v4-pro",
+          "name": "DeepSeek V4 Pro",
+          "context_window": 1048576,
+          "input_cost_per_m": 1.32,
+          "output_cost_per_m": 3.96,
+          "recommended_for": "Agentes y tareas complejas"
+        }
+      ],
+      "pricing_source": "https://api-docs.deepseek.com/quick_start/pricing (consultado 2026-11-08, tarifa en hora punta; fuera de hora punta cuesta la mitad)"
+    },
+    "ollama": {
+      "id": "ollama",
+      "name": "Ollama (Modelos Locales)",
+      "env_key": "",
+      "icon": "🦙",
+      "badge_color": "bg-amber-950/70 text-amber-300 border-amber-500/30",
+      "default_model": "gemma4:e4b",
+      "endpoint": "http://127.0.0.1:11434/api/generate",
+      "models": [
+        {
+          "id": "gemma4:e4b",
+          "name": "Gemma 4 E4B (rápido)",
+          "context_window": 128000,
+          "input_cost_per_m": 0.0,
+          "output_cost_per_m": 0.0,
+          "recommended_for": "Respuestas rápidas en la tarjeta gráfica (8 GB)"
+        },
+        {
+          "id": "gemma4:26b",
+          "name": "Gemma 4 26B MoE (calidad)",
+          "context_window": 256000,
+          "input_cost_per_m": 0.0,
+          "output_cost_per_m": 0.0,
+          "recommended_for": "Mejor calidad local usando GPU + RAM"
+        }
+      ]
+    }
+  }
+}

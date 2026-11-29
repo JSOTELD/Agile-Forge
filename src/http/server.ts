@@ -4,8 +4,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { VERSION, type AppConfig } from '../config/env.js';
+import type { AgileDatabase } from '../db/database.js';
 import { DomainError } from '../domain/types.js';
 import { createAgileForgeMcpServer } from '../mcp/server.js';
+import { buildFullState, handleTasksPhpAction } from './tasksBridge.js';
 import type { BitacoraService } from '../services/BitacoraService.js';
 import type { BoardExtrasService } from '../services/BoardExtrasService.js';
 import type { DirectorService } from '../services/DirectorService.js';
@@ -62,6 +64,7 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown): void
 
 export interface HttpDeps {
   cfg: AppConfig;
+  adb: AgileDatabase;
   tasks: TaskService;
   extras: BoardExtrasService;
   roles: RoleRegistry;
@@ -73,7 +76,7 @@ export interface HttpDeps {
 }
 
 export async function startUnifiedHttpServer(deps: HttpDeps): Promise<{ server: http.Server; port: number }> {
-  const { cfg, tasks, extras, roles, standards, bitacora, llm, director, bus } = deps;
+  const { cfg, adb, tasks, extras, roles, standards, bitacora, llm, director, bus } = deps;
   const enforceLoopback = LOOPBACK_HOSTS.has(cfg.host.toLowerCase());
   const webDir = path.join(cfg.rootDir, 'src', 'web');
   const publicDir = path.join(cfg.rootDir, 'public');
@@ -128,13 +131,23 @@ export async function startUnifiedHttpServer(deps: HttpDeps): Promise<{ server: 
       if ((pathname === '/' || pathname === '/index.html') && method === 'GET') {
         const indexFile = path.join(webDir, 'index.html');
         let html = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '<h1>AgileForge v4</h1>';
-        html = html.replace('__AGILEFORGE_TOKEN__', cfg.apiToken).replace('__AGILEFORGE_VERSION__', VERSION);
+        const jsDir = path.join(publicDir, 'js');
+        const imports: Record<string, string> = {};
+        if (fs.existsSync(jsDir)) {
+          for (const f of fs.readdirSync(jsDir).filter((x) => x.endsWith('.js'))) {
+            imports[`./assets/js/${f}`] = `./assets/js/${f}?v=${VERSION}`;
+          }
+        }
+        html = html
+          .replace(/__AGILEFORGE_TOKEN__/g, cfg.apiToken)
+          .replace(/__AGILEFORGE_VERSION__/g, VERSION)
+          .replace('__AGILEFORGE_IMPORTMAP__', JSON.stringify({ imports }));
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         res.end(html);
         return;
       }
 
-      if ((pathname === '/styles.css' || pathname === '/app.js') && method === 'GET') {
+      if ((pathname === '/styles.css' || pathname === '/app.js' || pathname === '/v4-live.js') && method === 'GET') {
         if (serveSafeStatic(res, webDir, pathname.slice(1))) return;
       }
 
@@ -189,6 +202,21 @@ export async function startUnifiedHttpServer(deps: HttpDeps): Promise<{ server: 
       const segs = pathname.slice(5).split('/').filter(Boolean).map(decodeURIComponent);
       const [resName, id, sub, sub2] = segs;
       const qp = (k: string) => fullUrl.searchParams.get(k) || undefined;
+
+      // Puente compatible con la UI completa de v3 (/api/tasks.php)
+      if (resName === 'tasks.php') {
+        if (authKind === 'view') return sendJson(res, 403, { error: 'Token de vista no permitido en tasks.php' });
+        if (method === 'GET') {
+          if (qp('action') === 'graph_health') return sendJson(res, 200, { success: true, ...bitacora.getGraphHealth() });
+          return sendJson(res, 200, buildFullState(deps, adb));
+        }
+        if (method === 'POST') {
+          const body = await readJson(req);
+          const action = String(body.action || '');
+          const result = await handleTasksPhpAction(action, body, deps, adb);
+          return sendJson(res, 200, result);
+        }
+      }
 
       if (resName === 'overview' && method === 'GET') return sendJson(res, 200, { success: true, ...tasks.getOverview(qp('project')) });
       if (resName === 'events' && method === 'GET') return sendJson(res, 200, { success: true, ...extras.getActivity(qp('project'), Number(qp('limit') || 30)) });

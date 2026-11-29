@@ -59,7 +59,7 @@ if (cmd === 'mcp') {
 } else {
   const portArg = process.argv.find((a) => a.startsWith('--port='));
   if (portArg) cfg.port = Number(portArg.slice(7));
-  const started = await startUnifiedHttpServer({ cfg, tasks, extras, roles, standards, bitacora, llm, director, bus });
+  const started = await startUnifiedHttpServer({ cfg, adb, tasks, extras, roles, standards, bitacora, llm, director, bus });
   console.error(`🚀 AgileForge v${VERSION} escuchando en http://${cfg.host}:${started.port}`);
   console.error(`   · Web UI (Live SSE):  http://${cfg.host}:${started.port}/`);
   console.error(`   · API REST + SSE:     http://${cfg.host}:${started.port}/api/health`);
