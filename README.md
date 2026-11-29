@@ -1,9 +1,9 @@
-# 🚀 AgileForge v2 — Multi-Agent Workspace & MCP Plugin
+# 🚀 AgileForge v3 — Multi-Agent Workspace & MCP Plugin
 
 🌐 **English** · [Español](README.es.md)
 
 > **From a static prompt board to an autonomous multi-agent engineering team.**
-> AgileForge v2 lets AI agents (**Claude Code, Cursor, Codex CLI, Gemini CLI**) and human developers work on the same Scrum board in real time, with transactional SQLite storage, MCP tools, a **Managing Director agent** that takes your instructions, human governance and honest audits.
+> AgileForge v3 lets AI agents (**Claude Code, Cursor, Codex CLI, Gemini CLI**) and human developers work on the same Scrum board in real time, with transactional SQLite storage, MCP tools (`stdio` + Streamable HTTP), on-demand ISO/framework standards, a **Managing Director agent** that takes your instructions, human governance and honest audits.
 
 | 📖 Guide | English | Español |
 |---|---|---|
@@ -21,27 +21,29 @@
 ```mermaid
 graph TD
     A["👤 Product Owner / Developer<br>(Web browser: local panel)"] -->|HTTP / JSON + Token| B["🛡️ PHP API Gateway<br>(api/tasks.php / bootstrap.php)"]
-    C["🤖 Claude Code / Cursor / Codex / Gemini<br>(AI agents)"] -->|stdio MCP protocol| D["⚡ AgileForge MCP Server<br>(mcp-server / TypeScript SDK)"]
+    C["🤖 Claude Code / Cursor / Codex / Gemini<br>(AI agents)"] -->|MCP stdio / Streamable HTTP| D["⚡ AgileForge MCP Server<br>(mcp-server / TypeScript SDK)"]
     D -->|HTTP / JSON + Bearer token| B
     B -->|PDO / atomic transactions| E[("💾 SQLite database<br>data/agileforge.sqlite (WAL mode)")]
-    B -->|Single source of truth| F["📂 Skills catalog<br>plugin/agileforge/skills/*/SKILL.md"]
+    B -->|Single source of truth| F["📂 Skills & Standards<br>plugin/agileforge/skills + standards"]
     B -->|Per-role engine| G["🧠 Multi-LLM hub<br>(Anthropic, OpenAI, Gemini, DeepSeek, Ollama, Colibri)"]
 ```
 
 ### Key components
 1. **Transactional SQLite database (`data/agileforge.sqlite`)**
    - WAL mode, `busy_timeout`, `BEGIN IMMEDIATE` transactions and short-lived cursors, so long AI calls never lock the database.
-   - Tables: `projects`, `sprints`, `roles`, `skills`, `role_skills`, `tasks`, `task_events`, `comments`, `meetings`, `meeting_turns`, `decisions`, `chat_messages`, `ai_token_usage`, `settings`.
+   - Tables: `projects`, `sprints`, `roles`, `skills`, `role_skills`, `tasks`, `task_events`, `comments`, `meetings`, `meeting_turns`, `decisions`, `chat_messages`, `ai_token_usage`, `agent_memories`, `file_leases`, `settings`.
 2. **Security**
    - Unique cryptographic token in `.env`, which is never served (`Require all denied` in Apache) and never committed.
    - Strict `Host` / `Origin` checks (`localhost`), forced `application/json`, path-traversal protection, XSS escaping in every view.
    - API keys live only in `.env`; the browser only ever sees a hint such as `sk-ant-…a1b2`.
 3. **MCP server (`mcp-server/`)**
-   - TypeScript with the official `@modelcontextprotocol/sdk` (`stdio` transport). One codebase, two bundles.
-   - **Control** (full): 21 `zod`-validated tools (task locks, evidence-based delivery, meeting minutes, ADRs, sprints). **View** (read-only): 10 tools. Two more tools, `director_instruction` and `ask_agent`, are registered only with `AGILEFORGE_ENGINE_TOOLS=on`.
-   - Native URI resources: `agileforge://sprint/current`, `agileforge://task/{id}`, `agileforge://roles`.
-4. **Official Claude Code plugins (`plugin/agileforge/` and `plugin/agileforge-vista/`)**
-   - **AgileForge Control:** 10 sub-agents (**Managing Director**, Project Manager, Creative Director, Chief Architect, Frontend Master, Backend Master, QA Sentinel, Legal Counsel, Tester and Graph Curator), 33 skills in real `SKILL.md` files, 9 slash commands and a `SessionStart` hook with a sprint summary.
+   - TypeScript with the official `@modelcontextprotocol/sdk` (**`stdio`** by default + optional stateless **Streamable HTTP** via `--http` / `AGILEFORGE_MCP_TRANSPORT=http`). One codebase, two bundles.
+   - **Control** (full): **41** `zod`-validated tools with `structuredContent` (task locks, dependencies & `get_next_task`, advisory `file_leases`, `heartbeat_task`, structured `handoff_task`, Plan Approval Gate, PRD batch import, Git/PR links, external usage telemetry, global `search_board`, on-demand ISO/framework standards, project switching, meeting minutes, ADRs, memories, sprints). **View** (read-only): **17** tools. Two more tools, `director_instruction` and `ask_agent`, are registered only with `AGILEFORGE_ENGINE_TOOLS=on`.
+   - **Selective toolsets (`AGILEFORGE_TOOLSETS`)**: load only needed groups (`tasks,search,leases,...`) or role presets (`dev`, `qa`, `pm`, `observer`, `full`) to prevent token bloat.
+   - **5 native MCP Prompts**: `pick-next-task`, `qa-review`, `handoff`, `plan-sprint`, `triage-bug`.
+   - **9 URI Resources + MCP App UI**: `agileforge://sprint/current`, `agileforge://task/{id}`, `agileforge://roles`, `agileforge://decisions`, `agileforge://memories`, `agileforge://meetings/recent`, `agileforge://leases`, `agileforge://standards[/{id}]`, plus the self-contained Kanban **MCP App** at `ui://agileforge/board`.
+4. **Official plugins & role packs (`plugin/agileforge/` and `plugin/agileforge-vista/`)**
+   - **AgileForge Control:** **14 roles** (8 Core + 6 Software pack specialists), **43 skills** in real `SKILL.md` files, **11 on-demand ISO & framework standards** (`COBIT 2019`, `ITIL 4`, `ISO 27001/20000/25010/25012/29119/27701/42001/38500/21502/31000/9241/30401`, `OWASP ASVS`, `WCAG 2.2`, `JTBD/AARRR`), 9 slash commands and a `SessionStart` hook with a sprint summary.
    - **AgileForge View:** read-only, with the `observador` agent and 5 commands.
 5. **Modular web frontend (native ES modules)**
    - `app.js`, `state.js`, `ui.js`, `kanban.js`, `chat.js`, `meetings.js`, `director.js`, `bindings.js`, `skills.js`, `ux-lab.js`, `projects.js`, `legal.js`, `local-ai.js`, `i18n.js`.
@@ -98,8 +100,8 @@ This repository is also a Claude Code **marketplace** (`.claude-plugin/marketpla
 
 | Plugin | What it is | MCP tools | Details |
 |---|---|---|---|
-| **AgileForge Control** (`agileforge`) | The full agent team: Director, specialists, locked stories, QA reviews, meetings, decisions and sprints. | 21 | [plugin/agileforge/README.md](plugin/agileforge/README.md) |
-| **AgileForge View** (`agileforge-vista`) | Read-only: sprint, columns, who does what, meetings, decisions and activity. It cannot change anything. | 10 | [plugin/agileforge-vista/README.md](plugin/agileforge-vista/README.md) |
+| **AgileForge Control** (`agileforge`) | The full agent team: Director, specialists, locked stories, dependencies, file leases, Plan Gate, handoffs, QA reviews, on-demand ISO standards, meetings, decisions and sprints. | 41 (+2 optional) | [plugin/agileforge/README.md](plugin/agileforge/README.md) |
+| **AgileForge View** (`agileforge-vista`) | Read-only: sprint, columns, search, leases, standards, who does what, meetings, decisions and activity. It cannot change anything. | 17 | [plugin/agileforge-vista/README.md](plugin/agileforge-vista/README.md) |
 
 ### Install
 
@@ -171,7 +173,7 @@ Each agent has its own model and effort, so the expensive model is used only whe
 | Token | Variable in `.env` | Allows | Used by |
 |---|---|---|---|
 | Main | `AGILEFORGE_API_TOKEN` | Everything (read and write) | Web app, Control plugin, Cursor/Codex/Gemini |
-| Read-only | `AGILEFORGE_VIEW_TOKEN` | Only `GET` on `api/index.php`, and only on `overview`, `events`, `meetings[/{id}]`, `decisions`, `tasks[/{id}]`, `sprint/status` and `roles/{id}/brief` (anything else, e.g. `/state`, `/skills`, `/roles`: `403`) | `vista.php`, View plugin, viewer mode of the MCP server |
+| Read-only | `AGILEFORGE_VIEW_TOKEN` | Only `GET` on `api/index.php`, and only on `overview`, `events`, `meetings[/{id}]`, `decisions`, `tasks[/{id}]`, `tasks/next`, `memories[/{id}]`, `search`, `leases`, `standards[/{id}]`, `sprint/status`, `graph/health` and `roles/{id}/brief` (anything else, e.g. `/state`, `/skills`, `/roles`: `403`) | `vista.php`, View plugin, viewer mode of the MCP server |
 
 - Both are generated automatically (by `php bin/migrate.php` or on first run) if they are empty.
 - `api/tasks.php` and any write reject the read-only token with `403`, so even if it leaks it cannot change the board.
@@ -217,8 +219,12 @@ Install **AgileForge Control** (or **AgileForge View** for read-only) as describ
 /agileforge:equipo            # Agents with model, effort and specialty
 ```
 
-### Cursor, Codex CLI, Gemini CLI
+### Cursor, Codex CLI, Gemini CLI & Streamable HTTP
 AgileForge exposes a standard MCP server over `stdio` (`mcp-server/dist/index.js`; build it first with `npm run build`). Ready-made configs: [`adapters/cursor.json`](adapters/cursor.json), [`adapters/codex.json`](adapters/codex.json), [`adapters/gemini.json`](adapters/gemini.json). Full guide: [adapters/README.md](adapters/README.md). For a read-only connection use `mcp-server/dist/viewer.js`.
+
+- **Selective toolsets (low token footprint):** set `AGILEFORGE_TOOLSETS=dev` (or `qa`, `pm`, `observer`, or custom comma-separated groups like `tasks,search,leases,standards`).
+- **Streamable HTTP transport (multi-agent / remote):** run `node mcp-server/dist/index.js --http --port=3100` (or `AGILEFORGE_MCP_TRANSPORT=http`) with optional `AGILEFORGE_MCP_HTTP_TOKEN` for Bearer authentication (`GET /health` + `POST /mcp`).
+- **On-demand ISO & framework standards:** each role in `plugin/agileforge/packs/` declares its applicable standards (`COBIT 2019`, `ITIL 4`, `ISO 27001/20000/25010/25012/29119/27701/42001`, `OWASP ASVS`, `WCAG 2.2`, `JTBD/AARRR`, etc.) and agents fetch actionable checklists only when needed via `list_standards` / `get_standard` or `agileforge://standards/{id}`.
 
 ```json
 {

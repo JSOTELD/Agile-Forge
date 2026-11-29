@@ -1,9 +1,9 @@
-# 🚀 AgileForge v2 — Entorno de Trabajo Multi-Agente y Plugin MCP
+# 🚀 AgileForge v3 — Entorno de Trabajo Multi-Agente y Plugin MCP
 
 🌐 [English](README.md) · **Español**
 
 > **De un tablero de prompts estático a un equipo de ingeniería multi-agente autónomo.**
-> AgileForge v2 permite que agentes de IA (**Claude Code, Cursor, Codex CLI, Gemini CLI**) y desarrolladores humanos trabajen sobre el mismo tablero Scrum en tiempo real, con persistencia transaccional en SQLite, herramientas MCP, un **Director General** que recibe tus instrucciones, gobernanza humana y auditorías honestas.
+> AgileForge v3 permite que agentes de IA (**Claude Code, Cursor, Codex CLI, Gemini CLI**) y desarrolladores humanos trabajen sobre el mismo tablero Scrum en tiempo real, con persistencia transaccional en SQLite, herramientas MCP (`stdio` + Streamable HTTP), estándares ISO/marcos bajo demanda, un **Director General** que recibe tus instrucciones, gobernanza humana y auditorías honestas.
 
 | 📖 Guía | English | Español |
 |---|---|---|
@@ -21,27 +21,29 @@
 ```mermaid
 graph TD
     A["👤 Product Owner / Desarrollador<br>(Navegador web: panel local)"] -->|HTTP / JSON + Token| B["🛡️ API Gateway PHP<br>(api/tasks.php / bootstrap.php)"]
-    C["🤖 Claude Code / Cursor / Codex / Gemini<br>(Agentes de IA)"] -->|Protocolo MCP stdio| D["⚡ Servidor MCP de AgileForge<br>(mcp-server / SDK TypeScript)"]
+    C["🤖 Claude Code / Cursor / Codex / Gemini<br>(Agentes de IA)"] -->|MCP stdio / Streamable HTTP| D["⚡ Servidor MCP de AgileForge<br>(mcp-server / SDK TypeScript)"]
     D -->|HTTP / JSON + token Bearer| B
     B -->|PDO / transacciones atómicas| E[("💾 Base de datos SQLite<br>data/agileforge.sqlite (modo WAL)")]
-    B -->|Única fuente de verdad| F["📂 Catálogo de skills<br>plugin/agileforge/skills/*/SKILL.md"]
+    B -->|Única fuente de verdad| F["📂 Skills y Estándares<br>plugin/agileforge/skills + standards"]
     B -->|Motor por rol| G["🧠 Hub multi-LLM<br>(Anthropic, OpenAI, Gemini, DeepSeek, Ollama, Colibri)"]
 ```
 
 ### Componentes clave
 1. **Base de datos SQLite transaccional (`data/agileforge.sqlite`)**
    - Modo WAL, `busy_timeout`, transacciones `BEGIN IMMEDIATE` y cursores de vida corta, para que las llamadas largas a la IA nunca bloqueen la base de datos.
-   - Tablas: `projects`, `sprints`, `roles`, `skills`, `role_skills`, `tasks`, `task_events`, `comments`, `meetings`, `meeting_turns`, `decisions`, `chat_messages`, `ai_token_usage`, `settings`.
+   - Tablas: `projects`, `sprints`, `roles`, `skills`, `role_skills`, `tasks`, `task_events`, `comments`, `meetings`, `meeting_turns`, `decisions`, `chat_messages`, `ai_token_usage`, `agent_memories`, `file_leases`, `settings`.
 2. **Seguridad**
    - Token criptográfico único en `.env`, que nunca se sirve por web (`Require all denied` en Apache) ni se sube al repositorio.
    - Verificación estricta de `Host` / `Origin` (`localhost`), `application/json` obligatorio, protección contra path traversal y escape contra XSS en todas las vistas.
    - Las claves de API viven solo en `.env`; el navegador solo ve una pista como `sk-ant-…a1b2`.
 3. **Servidor MCP (`mcp-server/`)**
-   - TypeScript con el SDK oficial `@modelcontextprotocol/sdk` (transporte `stdio`). Un solo código, dos bundles.
-   - **Control** (completo): 21 herramientas validadas con `zod` (locks de tareas, entregas con evidencia, actas de reunión, ADR, sprints). **Vista** (solo lectura): 10 herramientas. Otras dos, `director_instruction` y `ask_agent`, solo se registran con `AGILEFORGE_ENGINE_TOOLS=on`.
-   - Recursos URI nativos: `agileforge://sprint/current`, `agileforge://task/{id}`, `agileforge://roles`.
-4. **Plugins oficiales para Claude Code (`plugin/agileforge/` y `plugin/agileforge-vista/`)**
-   - **AgileForge Control:** 10 subagentes (**Director General**, Project Manager, Director Creativo, Arquitecto Jefe, Frontend Master, Backend Master, QA Sentinel, Asesor Legal, Tester y Curador de grafos), 33 skills en archivos `SKILL.md` reales, 9 comandos de barra y un hook `SessionStart` con resumen del sprint.
+   - TypeScript con el SDK oficial `@modelcontextprotocol/sdk` (**`stdio`** por defecto + **Streamable HTTP** stateless opcional con `--http` / `AGILEFORGE_MCP_TRANSPORT=http`). Un solo código, dos bundles.
+   - **Control** (completo): **41** herramientas validadas con `zod` y `structuredContent` (locks de tareas, dependencias y `get_next_task`, *file leases* `reserve_files`/`release_files`, `heartbeat_task`, `handoff_task` estructurado, *Plan Approval Gate*, importación PRD por lote, enlaces Git/PR, telemetría de uso externa, búsqueda global `search_board`, catálogo de estándares ISO/marcos bajo demanda, cambio de proyecto, actas de reunión, ADR, memorias y sprints). **Vista** (solo lectura): **17** herramientas. Otras dos, `director_instruction` y `ask_agent`, solo se registran con `AGILEFORGE_ENGINE_TOOLS=on`.
+   - **Toolsets selectivos (`AGILEFORGE_TOOLSETS`)**: carga solo los grupos necesarios (`tasks,search,leases,...`) o perfiles por rol (`dev`, `qa`, `pm`, `observer`, `full`) para ahorrar tokens.
+   - **5 Prompts MCP nativos**: `pick-next-task`, `qa-review`, `handoff`, `plan-sprint`, `triage-bug`.
+   - **9 Recursos URI + MCP App UI**: `agileforge://sprint/current`, `agileforge://task/{id}`, `agileforge://roles`, `agileforge://decisions`, `agileforge://memories`, `agileforge://meetings/recent`, `agileforge://leases`, `agileforge://standards[/{id}]`, más la vista Kanban interactiva autocontenida en `ui://agileforge/board`.
+4. **Plugins oficiales y packs de roles (`plugin/agileforge/` y `plugin/agileforge-vista/`)**
+   - **AgileForge Control:** **14 roles** (8 del pack Core + 6 especialistas del pack Software), **43 skills** en archivos `SKILL.md` reales, **11 estándares ISO y marcos de gobierno bajo demanda** (`COBIT 2019`, `ITIL 4`, `ISO 27001/20000/25010/25012/29119/27701/42001/38500/21502/31000/9241/30401`, `OWASP ASVS`, `WCAG 2.2`, `JTBD/AARRR`), 9 comandos de barra y un hook `SessionStart` con resumen del sprint.
    - **AgileForge Vista:** solo lectura, con el agente `observador` y 5 comandos.
 5. **Frontend web modular (módulos ES nativos)**
    - `app.js`, `state.js`, `ui.js`, `kanban.js`, `chat.js`, `meetings.js`, `director.js`, `bindings.js`, `skills.js`, `ux-lab.js`, `projects.js`, `legal.js`, `local-ai.js`, `i18n.js`.
@@ -98,8 +100,8 @@ Este repositorio es también un **marketplace** de Claude Code (`.claude-plugin/
 
 | Plugin | Qué es | Herramientas MCP | Detalles |
 |---|---|---|---|
-| **AgileForge Control** (`agileforge`) | El equipo completo de agentes: Director, especialistas, historias con lock, revisiones de QA, reuniones, decisiones y sprints. | 21 | [plugin/agileforge/README.es.md](plugin/agileforge/README.es.md) |
-| **AgileForge Vista** (`agileforge-vista`, en inglés *AgileForge View*) | Solo lectura: sprint, columnas, quién hace qué, reuniones, decisiones y actividad. No puede cambiar nada. | 10 | [plugin/agileforge-vista/README.es.md](plugin/agileforge-vista/README.es.md) |
+| **AgileForge Control** (`agileforge`) | El equipo completo de agentes: Director, especialistas, historias con lock, dependencias, file leases, Plan Gate, handoffs, revisiones QA, estándares ISO bajo demanda, reuniones, decisiones y sprints. | 41 (+2 opcionales) | [plugin/agileforge/README.es.md](plugin/agileforge/README.es.md) |
+| **AgileForge Vista** (`agileforge-vista`, en inglés *AgileForge View*) | Solo lectura: sprint, columnas, búsqueda, leases, estándares, quién hace qué, reuniones, decisiones y actividad. No puede cambiar nada. | 17 | [plugin/agileforge-vista/README.es.md](plugin/agileforge-vista/README.es.md) |
 
 ### Instalación
 
@@ -171,7 +173,7 @@ Cada agente tiene su propio modelo y esfuerzo, para usar el modelo caro solo don
 | Token | Variable en `.env` | Permite | Lo usan |
 |---|---|---|---|
 | Principal | `AGILEFORGE_API_TOKEN` | Todo (lectura y escritura) | La web, el plugin Control, Cursor/Codex/Gemini |
-| Solo lectura | `AGILEFORGE_VIEW_TOKEN` | Solo `GET` en `api/index.php` y solo en `overview`, `events`, `meetings[/{id}]`, `decisions`, `tasks[/{id}]`, `sprint/status` y `roles/{id}/brief` (el resto, p. ej. `/state`, `/skills`, `/roles`: `403`) | `vista.php`, el plugin Vista, el modo lector del servidor MCP |
+| Solo lectura | `AGILEFORGE_VIEW_TOKEN` | Solo `GET` en `api/index.php` y solo en `overview`, `events`, `meetings[/{id}]`, `decisions`, `tasks[/{id}]`, `tasks/next`, `memories[/{id}]`, `search`, `leases`, `standards[/{id}]`, `sprint/status`, `graph/health` y `roles/{id}/brief` (el resto, p. ej. `/state`, `/skills`, `/roles`: `403`) | `vista.php`, el plugin Vista, el modo lector del servidor MCP |
 
 - Ambos se generan solos (con `php bin/migrate.php` o en el primer arranque) si están vacíos.
 - `api/tasks.php` y cualquier escritura rechazan el token de solo lectura con `403`: aunque se filtre, no puede modificar el tablero.
@@ -217,8 +219,12 @@ Instala **AgileForge Control** (o **AgileForge Vista** para solo lectura) como s
 /agileforge:equipo            # Agentes con modelo, esfuerzo y especialidad
 ```
 
-### Cursor, Codex CLI, Gemini CLI
+### Cursor, Codex CLI, Gemini CLI y Streamable HTTP
 AgileForge expone un servidor MCP estándar por `stdio` (`mcp-server/dist/index.js`; compílalo antes con `npm run build`). Configuraciones listas: [`adapters/cursor.json`](adapters/cursor.json), [`adapters/codex.json`](adapters/codex.json), [`adapters/gemini.json`](adapters/gemini.json). Guía completa: [adapters/README.es.md](adapters/README.es.md). Para una conexión de solo lectura usa `mcp-server/dist/viewer.js`.
+
+- **Toolsets selectivos (bajo consumo de tokens):** define `AGILEFORGE_TOOLSETS=dev` (o `qa`, `pm`, `observer`, o grupos separados por coma como `tasks,search,leases,standards`).
+- **Transporte Streamable HTTP (multi-agente / remoto):** ejecuta `node mcp-server/dist/index.js --http --port=3100` (o `AGILEFORGE_MCP_TRANSPORT=http`) con `AGILEFORGE_MCP_HTTP_TOKEN` opcional para autenticación Bearer (`GET /health` + `POST /mcp`).
+- **Estándares ISO y marcos bajo demanda:** cada rol en `plugin/agileforge/packs/` declara sus estándares aplicables (`COBIT 2019`, `ITIL 4`, `ISO 27001/20000/25010/25012/29119/27701/42001`, `OWASP ASVS`, `WCAG 2.2`, `JTBD/AARRR`, etc.) y los agentes cargan checklists accionables solo cuando la historia lo amerita mediante `list_standards` / `get_standard` o `agileforge://standards/{id}`.
 
 ```json
 {

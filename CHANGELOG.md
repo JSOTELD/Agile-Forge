@@ -10,7 +10,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+---
+
+## [3.0.0] - 2026-11-29
+
 ### Español
+
+#### Añadido
+- **Coordinación multi-agente de nueva generación (MCP Control 41 herramientas / Vista 17 herramientas):**
+  - Dependencias entre historias (`depends_on` en `create_task` y bloqueo `409` en `claim_task`) y `get_next_task` (`GET /api/tasks/next`).
+  - Reservas de archivos con expiración automática (*file leases*: tabla `file_leases`, `reserve_files`, `release_files`, `list_file_leases`) y renovación de locks con `heartbeat_task`.
+  - Contratos estructurados de traspaso (`handoff_task` / `POST /api/tasks/{id}/handoff`) con liberación automática de locks y leases.
+  - **Plan Approval Gate** (`submit_plan` / `approve_plan`), importación por lotes de PRD con dependencias relativas (`import_prd`), enlaces Git/GitHub (`link_git`), verificación de archivos reales (`verify_git`) y telemetría de uso externa (`report_usage`).
+  - Búsqueda transversal en historias, memorias, ADRs y reuniones (`search_board` / `GET /api/search`).
+- **Protocolo MCP 2025/2026:**
+  - **Toolsets selectivos (`AGILEFORGE_TOOLSETS`)** con perfiles por rol (`dev`, `qa`, `pm`, `observer`, `full`) para reducir consumo de tokens.
+  - **5 Prompts MCP nativos** (`pick-next-task`, `qa-review`, `handoff`, `plan-sprint`, `triage-bug`).
+  - **Transporte Streamable HTTP stateless opcional** (`--http` / `AGILEFORGE_MCP_TRANSPORT=http`) con `/health` y autenticación Bearer (`AGILEFORGE_MCP_HTTP_TOKEN`).
+  - **`structuredContent`** en respuestas de herramientas e `idempotentHint`, más el recurso interactivo **MCP App UI** (`ui://agileforge/board`) y 9 recursos URI.
+- **Catálogo de 11 estándares ISO y marcos bajo demanda (`plugin/agileforge/standards/`):** `COBIT 2019`, `ISO/IEC 38500`, `ISO 21502`, `ISO 31000`, `ISO/IEC 25010/42010`, `ISO/IEC 27001`, `OWASP ASVS`, `NIST SSDF`, `ITIL 4`, `ISO/IEC 20000-1`, `SRE/DORA`, `ISO/IEC 25012`, `ISO/IEC/IEEE 29119/ISTQB`, `ISO 9241/WCAG 2.2`, `JTBD/AARRR`, `ISO/IEC 27701/42001/OpenChain` y `Diátaxis/ISO 30401`, expuestos vía `list_standards`, `get_standard`, `agileforge://standards[/{id}]` y referenciados en los 14 roles sin inflar prompts.
+
+### English
+
+#### Added
+- **AgileForge v3 Multi-Agent MCP & Standards Release:** 41 Control / 17 View MCP tools with `structuredContent`, selective `AGILEFORGE_TOOLSETS`, 5 native MCP Prompts, stateless **Streamable HTTP** (`--http`), interactive Kanban **MCP App UI** (`ui://agileforge/board`), task dependencies (`depends_on` + `get_next_task`), advisory `file_leases`, `heartbeat_task`, structured `handoff_task`, Plan Approval Gate (`submit_plan`/`approve_plan`), `import_prd`, `link_git`, `report_usage`, `search_board`, and 11 on-demand ISO/framework standard modules (`list_standards`, `get_standard`, `agileforge://standards`) wired across all 14 roles.
+
+---
+
+### Español (notas acumuladas previas)
 
 #### Añadido
 - **Pack `software` y nuevos especialistas de ingeniería (`MEET-814` / `ADR-026`):** nuevo pack oficial `plugin/agileforge/packs/software/` con 6 fichas validables por `RoleRegistry::validate()` (`devops_release`, `data_performance`, `mcp_integrator`, `a11y_ux_auditor`, `tester` y `graph_curator`) más 4 subagentes en `plugin/agileforge/agents/` (`devops-release.md`, `data-performance.md`, `mcp-integrator.md`, `a11y-ux-auditor.md`) sincronizados con el plugin de Antigravity. Soporte `--pack=core|software|all` (default `core`) en `bin/roles.php` y `RoleRegistry::packDir($pack)`, además de aliases multi-host en `BoardService`, `MeetingController` y `bitacora.mjs`.
