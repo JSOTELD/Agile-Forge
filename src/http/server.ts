@@ -75,7 +75,36 @@ export interface HttpDeps {
 export async function startUnifiedHttpServer(deps: HttpDeps): Promise<{ server: http.Server; port: number }> {
   const { cfg, tasks, extras, roles, standards, bitacora, llm, director, bus } = deps;
   const enforceLoopback = LOOPBACK_HOSTS.has(cfg.host.toLowerCase());
-  const webIndexPath = path.join(cfg.rootDir, 'src', 'web', 'index.html');
+  const webDir = path.join(cfg.rootDir, 'src', 'web');
+  const publicDir = path.join(cfg.rootDir, 'public');
+  const mimeTypes: Record<string, string> = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.svg': 'image/svg+xml',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+  };
+
+  const serveSafeStatic = (res: http.ServerResponse, baseDir: string, relPath: string): boolean => {
+    if (relPath.includes('\0') || /(^|[\\/])\.\.([\\/]|$)/.test(relPath)) return false;
+    const baseReal = fs.existsSync(baseDir) ? fs.realpathSync(baseDir) : baseDir;
+    const full = path.resolve(baseReal, relPath.replace(/^\/+/, ''));
+    const normBase = baseReal.replace(/\\/g, '/').replace(/\/+$/, '') + '/';
+    const normFull = full.replace(/\\/g, '/');
+    const inside = process.platform === 'win32'
+      ? normFull.toLowerCase().startsWith(normBase.toLowerCase())
+      : normFull.startsWith(normBase);
+    if (!inside || !fs.existsSync(full) || !fs.statSync(full).isFile()) return false;
+    const ext = path.extname(full).toLowerCase();
+    res.writeHead(200, {
+      'content-type': mimeTypes[ext] || 'application/octet-stream',
+      'cache-control': ext === '.png' || ext === '.jpg' ? 'public, max-age=86400' : 'no-cache',
+    });
+    fs.createReadStream(full).pipe(res);
+    return true;
+  };
 
   const httpServer = http.createServer(async (req, res) => {
     try {
@@ -97,10 +126,21 @@ export async function startUnifiedHttpServer(deps: HttpDeps): Promise<{ server: 
       const method = (req.method || 'GET').toUpperCase();
 
       if ((pathname === '/' || pathname === '/index.html') && method === 'GET') {
-        const html = fs.existsSync(webIndexPath) ? fs.readFileSync(webIndexPath, 'utf8') : '<h1>AgileForge v4</h1>';
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        const indexFile = path.join(webDir, 'index.html');
+        let html = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : '<h1>AgileForge v4</h1>';
+        html = html.replace('__AGILEFORGE_TOKEN__', cfg.apiToken).replace('__AGILEFORGE_VERSION__', VERSION);
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
         res.end(html);
         return;
+      }
+
+      if ((pathname === '/styles.css' || pathname === '/app.js') && method === 'GET') {
+        if (serveSafeStatic(res, webDir, pathname.slice(1))) return;
+      }
+
+      if (pathname.startsWith('/assets/') && method === 'GET') {
+        if (serveSafeStatic(res, publicDir, pathname.slice('/assets/'.length))) return;
+        return sendJson(res, 404, { error: 'Asset not found' });
       }
 
       if (pathname === '/api/health' && method === 'GET') {
