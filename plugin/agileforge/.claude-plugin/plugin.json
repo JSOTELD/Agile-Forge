@@ -1,0 +1,16 @@
+{
+  "name": "agileforge",
+  "displayName": "AgileForge v4 Control",
+  "version": "4.0.0",
+  "description": "AgileForge v4.0 — Unified TypeScript Multi-Agent Scrum Workspace & In-Process MCP Server (zero PHP/XAMPP).",
+  "license": "MIT",
+  "mcpServers": {
+    "board": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/agileforge-mcp.mjs"],
+      "env": {
+        "AGILEFORGE_MODE": "control"
+      }
+    }
+  }
+}

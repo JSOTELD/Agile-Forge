@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "agileforge": {
+      "command": "node",
+      "args": ["D:/xampp/htdocs/AgileForge-v4/plugin/agileforge/server/agileforge-mcp.mjs"],
+      "env": {
+        "AGILEFORGE_HOME": "D:/xampp/htdocs/AgileForge-v4",
+        "AGILEFORGE_TOOLSETS": "all"
+      }
+    }
+  }
+}

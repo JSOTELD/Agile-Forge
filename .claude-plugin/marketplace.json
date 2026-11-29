@@ -1,0 +1,9 @@
+{
+  "name": "agileforge-v4",
+  "description": "AgileForge v4.0 Marketplace: Control (41 MCP tools in-process) & Vista (17 read-only tools).",
+  "owner": { "name": "JSOTELD", "url": "https://github.com/JSOTELD" },
+  "plugins": [
+    { "name": "agileforge", "displayName": "AgileForge v4 Control", "source": "./plugin/agileforge", "version": "4.0.0", "license": "MIT" },
+    { "name": "agileforge-vista", "displayName": "AgileForge v4 Vista", "source": "./plugin/agileforge-vista", "version": "4.0.0", "license": "MIT" }
+  ]
+}

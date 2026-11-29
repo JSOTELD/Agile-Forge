@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AgileForge v4.0 — Unified Live Workspace</title>
+  <style>
+    :root { --bg:#0b1120; --surface:#111827; --card:#1e293b; --fg:#f1f5f9; --mut:#94a3b8; --bd:#334155; --ac:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; }
+    [data-theme="light"] { --bg:#f8fafc; --surface:#fff; --card:#f1f5f9; --fg:#0f172a; --mut:#475569; --bd:#cbd5e1; --ac:#0284c7; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.45 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 20px; border-bottom:1px solid var(--bd); background:var(--surface); flex-wrap:wrap; }
+    h1 { margin:0; font-size:17px; display:flex; align-items:center; gap:8px; }
+    nav { display:flex; gap:6px; padding:10px 20px; border-bottom:1px solid var(--bd); background:var(--surface); flex-wrap:wrap; }
+    nav button.active { background:var(--ac); color:#0b1120; border-color:var(--ac); font-weight:600; }
+    .pill { font-size:11px; padding:3px 9px; border-radius:999px; border:1px solid var(--bd); color:var(--mut); }
+    .pill.live { border-color:var(--ok); color:var(--ok); }
+    .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    input, select, textarea, button { background:var(--card); color:var(--fg); border:1px solid var(--bd); border-radius:8px; padding:7px 11px; font:inherit; }
+    button { cursor:pointer; } button:hover { border-color:var(--ac); }
+    .btn-ok { border-color:var(--ok); color:var(--ok); font-size:12px; padding:4px 8px; margin-top:6px; }
+    .view { padding:18px 20px; display:none; } .view.active { display:block; }
+    .grid4 { display:grid; grid-template-columns:repeat(4,minmax(230px,1fr)); gap:14px; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+    @media (max-width:980px) { .grid4 { grid-template-columns:repeat(2,1fr); } }
+    @media (max-width:600px) { .grid4 { grid-template-columns:1fr; } }
+    .col, .panel { background:var(--surface); border:1px solid var(--bd); border-radius:10px; padding:12px; }
+    .col h2, .panel h2 { margin:0 0 10px; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); display:flex; justify-content:space-between; }
+    .card { background:var(--card); border:1px solid var(--bd); border-radius:8px; padding:10px; margin-bottom:10px; }
+    .cid { font-size:11px; color:var(--ac); font-weight:600; }
+    .ctitle { margin:4px 0 6px; font-weight:500; }
+    .badges { display:flex; flex-wrap:wrap; gap:5px; }
+    .b { font-size:11px; padding:2px 7px; border-radius:999px; border:1px solid var(--bd); color:var(--mut); }
+    .p-critica { border-color:var(--err); color:var(--err); } .p-alta { border-color:var(--warn); color:var(--warn); }
+    pre { white-space:pre-wrap; font-size:12px; background:var(--card); padding:10px; border-radius:8px; border:1px solid var(--bd); overflow:auto; }
+    footer { padding:0 20px 20px; color:var(--mut); font-size:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🚀 AgileForge v4.0 <span id="sse" class="pill">Conectando SSE...</span></h1>
+    <div class="bar">
+      <input id="token" type="password" placeholder="AGILEFORGE_API_TOKEN o VIEW_TOKEN" />
+      <button id="load">Conectar</button>
+      <button id="themeBtn" title="Cambiar tema">🌗</button>
+    </div>
+  </header>
+  <nav>
+    <button data-tab="board" class="active">📋 Tablero Kanban</button>
+    <button data-tab="standards">📚 Estándares ISO (11)</button>
+    <button data-tab="knowledge">🧠 ADRs y Memorias</button>
+    <button data-tab="director">👑 Director / IA</button>
+  </nav>
+
+  <section id="tab-board" class="view active">
+    <div class="bar" style="margin-bottom:12px">
+      <input id="newTitle" placeholder="Nueva historia de usuario..." style="min-width:260px" />
+      <select id="newRole"><option value="backend_architect">backend_architect</option><option value="frontend_master">frontend_master</option><option value="qa_security_guard">qa_security_guard</option><option value="devops_release">devops_release</option><option value="project_manager">project_manager</option></select>
+      <select id="newPrio"><option value="media">media</option><option value="alta">alta</option><option value="critica">critica</option><option value="baja">baja</option></select>
+      <button id="createBtn">+ Crear Historia</button>
+    </div>
+    <div id="board" class="grid4"></div>
+  </section>
+
+  <section id="tab-standards" class="view">
+    <div class="grid2">
+      <div class="panel"><h2>Catálogo de Estándares Bajo Demanda</h2><div id="stdList"></div></div>
+      <div class="panel"><h2>Detalle del Estándar</h2><pre id="stdDetail">Selecciona un estándar para ver sus controles y checklist.</pre></div>
+    </div>
+  </section>
+
+  <section id="tab-knowledge" class="view">
+    <div class="grid2">
+      <div class="panel"><h2>Decisiones de Arquitectura (ADR)</h2><div id="adrList"></div></div>
+      <div class="panel"><h2>Memorias Nodulares Activas</h2><div id="memList"></div></div>
+    </div>
+  </section>
+
+  <section id="tab-director" class="view">
+    <div class="panel">
+      <h2>Director General (Hub Multi-LLM)</h2>
+      <div class="bar" style="margin-bottom:10px">
+        <input id="dirInput" placeholder="Da una instrucción al Director General..." style="flex:1;min-width:260px" />
+        <button id="dirSend">Enviar</button>
+      </div>
+      <div id="chatLog"></div>
+    </div>
+  </section>
+
+  <footer id="meta"></footer>
+
+  <script type="module">
+    const cols = [['backlog','Backlog'],['en_progreso','En Progreso'],['revision','Revisión QA'],['completada','Completada']];
+    const tokenEl = document.getElementById('token');
+    tokenEl.value = localStorage.getItem('af4_token') || '';
+    const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+    const hdr = () => ({ 'X-AgileForge-Token': tokenEl.value.trim(), 'Content-Type': 'application/json' });
+
+    document.getElementById('themeBtn').onclick = () => {
+      document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    };
+    document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+      document.querySelectorAll('nav button').forEach((x) => x.classList.remove('active'));
+      document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+      b.classList.add('active');
+      document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+    });
+
+    async function refreshAll() {
+      const tok = tokenEl.value.trim();
+      if (!tok) return;
+      localStorage.setItem('af4_token', tok);
+      const [ovR, stdR, decR, memR, chatR] = await Promise.all([
+        fetch('/api/overview', { headers: hdr() }),
+        fetch('/api/standards', { headers: hdr() }),
+        fetch('/api/decisions?limit=15', { headers: hdr() }),
+        fetch('/api/memories?limit=20', { headers: hdr() }),
+        fetch('/api/chat?limit=20', { headers: hdr() }),
+      ]);
+      if (!ovR.ok) { document.getElementById('meta').textContent = 'Error auth (' + ovR.status + ')'; return; }
+      const d = await ovR.json();
+      document.getElementById('board').innerHTML = cols.map(([k, label]) => {
+        const items = (d.tasks || []).filter((t) => t.status === k);
+        return `<section class="col"><h2>${label} <span>${items.length}</span></h2>${
+          items.map((t) => `<article class="card">
+            <div class="cid">${esc(t.id)} · ${esc(t.assigned_to)}</div>
+            <div class="ctitle">${esc(t.title)}</div>
+            <div class="badges">
+              <span class="b p-${esc(t.priority)}">${esc(t.priority)}</span>
+              <span class="b">${esc(t.story_points)} pts</span>
+              ${t.locked_by ? `<span class="b">🔒 ${esc(t.locked_by)}</span>` : ''}
+              ${t.plan_status ? `<span class="b">📋 ${esc(t.plan_status)}</span>` : ''}
+              ${t.has_handoff ? `<span class="b">🤝 handoff</span>` : ''}
+              ${t.depends_on?.length ? `<span class="b">⛓ ${esc(t.depends_on.join(','))}</span>` : ''}
+            </div>
+            ${k === 'revision' ? `<button class="btn-ok" data-signoff="${esc(t.id)}">✓ Firma Humana (Completar)</button>` : ''}
+          </article>`).join('') || '<div class="pill">Vacío</div>'
+        }</section>`;
+      }).join('');
+
+      document.querySelectorAll('[data-signoff]').forEach((b) => b.onclick = async () => {
+        await fetch(`/api/tasks/${encodeURIComponent(b.dataset.signoff)}/status`, {
+          method: 'POST', headers: hdr(), body: JSON.stringify({ status: 'completada', note: 'Firma humana aprobada en panel v4', client: 'web' }),
+        });
+        refreshAll();
+      });
+
+      if (stdR.ok) {
+        const sd = await stdR.json();
+        document.getElementById('stdList').innerHTML = (sd.standards || []).map((s) =>
+          `<div class="card" style="cursor:pointer" data-std="${esc(s.id)}"><div class="cid">${esc(s.id)}</div><div class="ctitle">${esc(s.title)}</div><div class="badges">${(s.roles||[]).map((r)=>`<span class="b">${esc(r)}</span>`).join('')}</div></div>`
+        ).join('');
+        document.querySelectorAll('[data-std]').forEach((el) => el.onclick = async () => {
+          const r = await fetch(`/api/standards/${encodeURIComponent(el.dataset.std)}`, { headers: hdr() });
+          if (r.ok) { const j = await r.json(); document.getElementById('stdDetail').textContent = j.standard.content; }
+        });
+      }
+      if (decR.ok) {
+        const dd = await decR.json();
+        document.getElementById('adrList').innerHTML = (dd.decisions || []).map((a) => `<div class="card"><div class="cid">${esc(a.code || a.id)} · ${esc(a.status)}</div><div class="ctitle">${esc(a.title)}</div><div class="pill">${esc(a.decision)}</div></div>`).join('') || '<div class="pill">Sin ADRs aún</div>';
+      }
+      if (memR.ok) {
+        const md = await memR.json();
+        document.getElementById('memList').innerHTML = (md.memories || []).map((m) => `<div class="card"><div class="cid">${esc(m.id)} · ${esc(m.node_type)} · ${esc(m.role_id)}</div><div class="ctitle">${esc(m.title)}</div><div>${esc(m.content_text)}</div></div>`).join('') || '<div class="pill">Sin memorias activas</div>';
+      }
+      if (chatR.ok) {
+        const cd = await chatR.json();
+        document.getElementById('chatLog').innerHTML = (cd.messages || []).map((m) => `<div class="card"><div class="cid">${esc(m.avatar)} ${esc(m.sender_name)} ${m.ai_model ? `(${esc(m.ai_model)})` : ''}</div><pre>${esc(m.text)}</pre></div>`).join('') || '<div class="pill">Sin mensajes aún</div>';
+      }
+      document.getElementById('meta').textContent = `Proyecto: ${d.project?.name} · Sprint: ${d.sprint?.name || '-'} · Reservas activas: ${d.leases?.length || 0}`;
+    }
+
+    document.getElementById('load').onclick = refreshAll;
+    document.getElementById('createBtn').onclick = async () => {
+      const title = document.getElementById('newTitle').value.trim();
+      if (!title) return;
+      await fetch('/api/tasks', { method: 'POST', headers: hdr(), body: JSON.stringify({ title, assigned_to: document.getElementById('newRole').value, priority: document.getElementById('newPrio').value, client: 'web' }) });
+      document.getElementById('newTitle').value = '';
+      refreshAll();
+    };
+    document.getElementById('dirSend').onclick = async () => {
+      const instruction = document.getElementById('dirInput').value.trim();
+      if (!instruction) return;
+      document.getElementById('dirInput').value = '';
+      const r = await fetch('/api/director', { method: 'POST', headers: hdr(), body: JSON.stringify({ instruction }) });
+      if (!r.ok) { const e = await r.json(); alert(e.error || 'Error'); }
+      refreshAll();
+    };
+
+    const es = new EventSource('/api/events/stream');
+    const pill = document.getElementById('sse');
+    es.addEventListener('connected', () => { pill.textContent = 'SSE En Vivo'; pill.classList.add('live'); });
+    for (const ev of ['task_created','task_claimed','task_status_changed','task_handoff','task_submitted','task_reviewed','plan_submitted','plan_reviewed','leases_updated','decision_recorded','memory_saved','chat_message','sprint_started','project_switched']) {
+      es.addEventListener(ev, refreshAll);
+    }
+    if (tokenEl.value) refreshAll();
+  </script>
+</body>
+</html>
