@@ -7,6 +7,34 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+const TOOLSET_PRESETS = {
+    dev: ['tasks', 'leases', 'memory', 'search', 'roles', 'sprint', 'standards'],
+    qa: ['tasks', 'memory', 'search', 'decisions', 'roles', 'leases', 'standards'],
+    pm: ['tasks', 'sprint', 'meetings', 'decisions', 'memory', 'projects', 'search', 'roles', 'standards'],
+    observer: ['tasks', 'sprint', 'meetings', 'decisions', 'memory', 'search', 'leases', 'standards'],
+};
+const VALID_GROUPS = new Set(['tasks', 'memory', 'meetings', 'decisions', 'projects', 'sprint', 'roles', 'search', 'leases', 'standards']);
+export function parseToolsets(raw) {
+    const cleaned = raw.trim().toLowerCase();
+    if (!cleaned || cleaned === 'all' || cleaned === 'full' || cleaned === '*')
+        return null;
+    const out = new Set();
+    for (const part of cleaned.split(',').map((s) => s.trim()).filter(Boolean)) {
+        if (part === 'all' || part === 'full' || part === '*')
+            return null;
+        if (TOOLSET_PRESETS[part]) {
+            for (const g of TOOLSET_PRESETS[part])
+                out.add(g);
+        }
+        else if (VALID_GROUPS.has(part)) {
+            out.add(part);
+        }
+    }
+    return out.size > 0 ? out : null;
+}
+export function toolsetEnabled(cfg, group) {
+    return cfg.toolsets === null || cfg.toolsets.has(group);
+}
 export const DEFAULT_API_URL = 'http://localhost/Open-to-code/api';
 const MAX_LEVELS = 6;
 function clean(v) {
@@ -147,6 +175,8 @@ export function loadConfig(mode) {
         url = DEFAULT_API_URL;
         urlOrigin = 'valor por defecto';
     }
+    const toolsetsRaw = clean(env.AGILEFORGE_TOOLSETS);
+    const toolsets = parseToolsets(toolsetsRaw);
     return {
         mode,
         apiUrl: url.replace(/\/+$/, ''),
@@ -156,6 +186,8 @@ export function loadConfig(mode) {
         tokenKind,
         client: clean(env.AGILEFORGE_CLIENT) || 'claude-code',
         engineTools: clean(env.AGILEFORGE_ENGINE_TOOLS).toLowerCase() === 'on',
+        toolsets,
+        toolsetsRaw: toolsets ? [...toolsets].sort().join(',') : 'all',
     };
 }
 /** Modo pedido por AGILEFORGE_MODE (el bundle completo puede degradarse a lector, nunca al revés). */

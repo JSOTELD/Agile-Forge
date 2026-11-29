@@ -310,20 +310,61 @@ class TaskController
             }
         }
 
-        $filesChanged = $evidence['files_changed'] ?? [];
+        $rawFiles = $evidence['files_changed'] ?? [];
+        if (!is_array($rawFiles)) {
+            Bootstrap::fail('evidence.files_changed debe ser una lista de rutas de archivo.', 422);
+        }
+        $filesChanged = [];
+        foreach ($rawFiles as $f) {
+            if (!is_string($f) || trim($f) === '') {
+                Bootstrap::fail('evidence.files_changed debe contener solo cadenas de texto no vacías.', 422);
+            }
+            $filesChanged[] = trim($f);
+        }
         $summary = trim((string)($evidence['summary'] ?? ''));
-        $testsRun = (array)($evidence['tests_run'] ?? []);
+        $rawTests = $evidence['tests_run'] ?? null;
 
-        if (empty($testsRun)) {
+        if (!is_array($rawTests) || empty($rawTests)) {
             Bootstrap::fail('Se requiere evidencia de pruebas ejecutadas (evidence.tests_run no puede estar vacío).', 422);
+        }
+        $testsRun = [];
+        foreach ($rawTests as $t) {
+            if (!is_string($t) || trim($t) === '') {
+                Bootstrap::fail('evidence.tests_run debe contener solo cadenas de texto no vacías.', 422);
+            }
+            $testsRun[] = trim($t);
         }
 
         if (mb_strlen($summary) < 20) {
             Bootstrap::fail('El resumen de entrega (evidence.summary) debe tener al menos 20 caracteres.', 422);
         }
 
+        $evidence['files_changed'] = $filesChanged;
         $evidence['tests_run'] = $testsRun;
         $evidence['summary'] = $summary;
+
+        // Verificación opcional de existencia real de archivos en el workspace del proyecto
+        if (!empty($evidence['verify_git'])) {
+            $proj = $this->repo->resolveProject($task['project_id'] ?? null);
+            $ws = trim((string)($proj['path'] ?? ''));
+            if ($ws === '' || $ws === '.') {
+                $ws = dirname(__DIR__, 2);
+            }
+            $missing = [];
+            foreach ($filesChanged as $fp) {
+                $isAbs = str_starts_with($fp, '/') || str_starts_with($fp, '\\') || (bool)preg_match('#^[A-Za-z]:[\\\\/]#', $fp);
+                $full = $isAbs ? $fp : rtrim($ws, '/\\') . DIRECTORY_SEPARATOR . ltrim($fp, '/\\');
+                if (!file_exists($full)) {
+                    $missing[] = $fp;
+                }
+            }
+            $evidence['git_verification'] = [
+                'checked'       => true,
+                'workspace'     => $ws,
+                'missing_files' => $missing,
+                'all_exist'     => empty($missing),
+            ];
+        }
 
         // Generar sello de procedencia de autoría (AI Attribution & IP Provenance)
         $provHash = hash('sha256', "{$id}|{$roleKey}|" . microtime(true) . '|' . json_encode($evidence));
@@ -354,6 +395,7 @@ class TaskController
 
             $pdo->prepare("UPDATE tasks SET status = 'revision', review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 ->execute([json_encode($evidence, JSON_UNESCAPED_UNICODE), $id]);
+            $pdo->prepare("DELETE FROM file_leases WHERE task_id = ?")->execute([$id]);
 
             $this->repo->recordEvent($id, $roleKey, 'submitted_for_review', $evidence, 'mcp');
             $this->repo->addComment($id, $roleKey, $roleKey, '📤', "Entregado a Revisión (Sello {$evidence['provenance']['watermark']}): {$summary}");
@@ -363,7 +405,10 @@ class TaskController
         if (isset($result['error'])) {
             Bootstrap::fail($result['error'], (int)$result['code']);
         }
-        Bootstrap::jsonResponse(['success' => true, 'task_id' => $id, 'status' => 'revision']);
+        if (!empty($evidence['usage']) && is_array($evidence['usage'])) {
+            $this->repo->recordExternalUsage($evidence['usage'] + ['task_id' => $id, 'role_key' => $roleKey, 'context_source' => 'mcp_submit']);
+        }
+        Bootstrap::jsonResponse(['success' => true, 'task_id' => $id, 'status' => 'revision', 'git_verification' => $evidence['git_verification'] ?? null]);
     }
 
     /**
@@ -374,7 +419,7 @@ class TaskController
      * Si human_signoff está inactivo, pasa directo a "completada".
      * request_changes devuelve a "en_progreso" manteniendo el lock del desarrollador.
      */
-    public function review(string $id, string $decision, array $checklist, string $reviewerRole, ?array $verification = null): void
+    public function review(string $id, string $decision, array $checklist, string $reviewerRole, ?array $verification = null, string $client = 'mcp'): void
     {
         $reviewerRole = trim($reviewerRole);
         if (!in_array($decision, ['approve', 'request_changes'], true)) {
@@ -388,6 +433,16 @@ class TaskController
         if (!$task) {
             Bootstrap::fail('Tarea no encontrada', 404);
         }
+
+        // Bug 5: OTRO PROYECTO
+        if ($client !== 'web') {
+            $activeProj = $this->repo->getActiveProject();
+            $activeId = (string)($activeProj['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'. Cambia de proyecto o usa el panel web.", 409);
+            }
+        }
+
         if (($task['status'] ?? '') !== 'revision') {
             Bootstrap::fail("La historia está en '{$task['status']}': solo se revisa una historia en estado 'revision' (entrégala antes con submit_for_review).", 409);
         }
@@ -682,15 +737,37 @@ class TaskController
             }
         }
 
+        $realWs = realpath($cleanWs);
+        $realWsNorm = $realWs !== false ? rtrim(str_replace('\\', '/', $realWs), '/') : $cleanWs;
+        $realApp = realpath(dirname(__DIR__, 2));
+        $realAppNorm = $realApp !== false ? rtrim(str_replace('\\', '/', $realApp), '/') : rtrim(str_replace('\\', '/', dirname(__DIR__, 2)), '/');
+
         $missing = [];
         foreach ($files as $file) {
             $norm = str_replace('\\', '/', trim((string)$file));
-            // Los agentes suelen reportar rutas absolutas: si está dentro del workspace se pasa a relativa;
-            // si es absoluta y existe en disco, también vale como evidencia
-            if ($norm !== '' && (preg_match('#^[A-Za-z]:/#', $norm) || str_starts_with($norm, '/'))) {
+            if ($norm === '') {
+                continue;
+            }
+            if (str_contains($norm, '..') || str_contains($norm, "\0")) {
+                $missing[] = $norm;
+                continue;
+            }
+            // Solo aceptar rutas absolutas si caen estrictamente dentro del workspace del proyecto o de la raíz de la app
+            if (preg_match('#^[A-Za-z]:/#', $norm) || str_starts_with($norm, '/')) {
                 if (strcasecmp(substr($norm, 0, strlen($cleanWs) + 1), $cleanWs . '/') === 0) {
                     $norm = substr($norm, strlen($cleanWs) + 1);
-                } elseif (file_exists($norm)) {
+                } elseif (strcasecmp(substr($norm, 0, strlen($realWsNorm) + 1), $realWsNorm . '/') === 0) {
+                    $norm = substr($norm, strlen($realWsNorm) + 1);
+                } else {
+                    $realAbs = realpath($norm);
+                    if ($realAbs !== false && file_exists($realAbs)) {
+                        $realAbsNorm = str_replace('\\', '/', $realAbs);
+                        if (strcasecmp(substr($realAbsNorm, 0, strlen($realWsNorm) + 1), $realWsNorm . '/') === 0
+                            || strcasecmp(substr($realAbsNorm, 0, strlen($realAppNorm) + 1), $realAppNorm . '/') === 0) {
+                            continue;
+                        }
+                    }
+                    $missing[] = $norm;
                     continue;
                 }
             }
@@ -699,6 +776,16 @@ class TaskController
 
             $fullPath = $cleanWs . '/' . $norm;
             $existsOnDisk = file_exists($fullPath);
+            if ($existsOnDisk && $realWs !== false) {
+                $realFile = realpath($fullPath);
+                if ($realFile !== false) {
+                    $realFileNorm = str_replace('\\', '/', $realFile);
+                    if (strcasecmp(substr($realFileNorm, 0, strlen($realWsNorm) + 1), $realWsNorm . '/') !== 0
+                        && strcasecmp($realFileNorm, $realWsNorm) !== 0) {
+                        $existsOnDisk = false;
+                    }
+                }
+            }
             $existsInGit = isset($gitChangedFiles[$norm]);
 
             if (!$existsOnDisk && !$existsInGit) {
@@ -810,6 +897,294 @@ class TaskController
         $this->repo->recordEvent($taskId, $role, 'comment_added', ['comment_id' => $commentId], $client);
 
         Bootstrap::jsonResponse(['success' => true, 'comment_id' => $commentId]);
+    }
+
+    /** Siguiente historia en backlog sin dependencias bloqueantes. */
+    public function next(array $filters = []): void
+    {
+        $project = isset($filters['project']) && $filters['project'] !== '' ? (string)$filters['project'] : null;
+        $role = isset($filters['role']) && $filters['role'] !== '' ? (string)$filters['role'] : null;
+        try {
+            $res = $this->repo->getNextUnblockedTask($project, $role);
+        } catch (\InvalidArgumentException $e) {
+            Bootstrap::fail($e->getMessage(), 404);
+        }
+        Bootstrap::jsonResponse(['success' => true] + $res, 200, false);
+    }
+
+    /** Renueva el lock de una historia en progreso y sus reservas de archivos. */
+    public function heartbeat(string $id, string $roleKey, string $client = 'mcp'): void
+    {
+        $roleKey = trim($roleKey);
+        if ($roleKey === '' || !$this->repo->roleExists($roleKey)) {
+            Bootstrap::fail("El rol '{$roleKey}' no existe o está vacío", 422);
+        }
+        $task = $this->repo->getTask($id);
+        if (!$task) {
+            Bootstrap::fail('Historia de usuario no encontrada', 404);
+        }
+        if ($client !== 'web') {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+        }
+        $res = $this->repo->heartbeatTask($id, $roleKey, $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** Registra un traspaso estructurado (handoff) entre roles o sesiones. */
+    public function handoff(string $id, array $input, string $client = 'mcp'): void
+    {
+        $fromRole = trim((string)($input['from_role'] ?? $input['role_key'] ?? ''));
+        if ($fromRole === '' || !$this->repo->roleExists($fromRole)) {
+            Bootstrap::fail("El rol origen '{$fromRole}' no existe o está vacío", 422);
+        }
+        $toRole = trim((string)($input['to_role'] ?? ''));
+        if ($toRole !== '' && !$this->repo->roleExists($toRole)) {
+            Bootstrap::fail("El rol destino '{$toRole}' no existe", 422);
+        }
+        $completed = trim((string)($input['completed'] ?? ''));
+        $remaining = trim((string)($input['remaining'] ?? ''));
+        if ($completed === '' || $remaining === '') {
+            Bootstrap::fail('completed y remaining son obligatorios para registrar un handoff', 422);
+        }
+
+        $task = $this->repo->getTask($id);
+        if (!$task) {
+            Bootstrap::fail('Historia de usuario no encontrada', 404);
+        }
+        if ($client !== 'web') {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+            if (($task['status'] ?? '') === 'revision' && !empty($task['review_evidence']['qa_approved'])) {
+                Bootstrap::fail('Aprobada por QA: espera la firma humana en el panel', 409);
+            }
+        }
+
+        $strList = static function ($raw): array {
+            if (!is_array($raw)) return [];
+            $out = [];
+            foreach ($raw as $v) {
+                if (is_string($v) && trim($v) !== '') $out[] = trim($v);
+            }
+            return $out;
+        };
+
+        $data = [
+            'to_role'           => $toRole !== '' ? $toRole : null,
+            'completed'         => $completed,
+            'remaining'         => $remaining,
+            'files_touched'     => $strList($input['files_touched'] ?? []),
+            'contracts_changed' => $strList($input['contracts_changed'] ?? []),
+            'commands_verified' => $strList($input['commands_verified'] ?? []),
+            'open_risks'        => $strList($input['open_risks'] ?? []),
+            'git_meta'          => is_array($input['git_meta'] ?? null) ? $input['git_meta'] : null,
+        ];
+
+        $res = $this->repo->handoffTask($id, $fromRole, $data, $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** Lista reservas activas de archivos del proyecto. */
+    public function listLeases(array $filters = []): void
+    {
+        $project = isset($filters['project']) && $filters['project'] !== '' ? (string)$filters['project'] : null;
+        $taskId = isset($filters['task_id']) && $filters['task_id'] !== '' ? (string)$filters['task_id'] : null;
+        try {
+            $res = $this->repo->listFileLeases($project, $taskId);
+        } catch (\InvalidArgumentException $e) {
+            Bootstrap::fail($e->getMessage(), 404);
+        }
+        Bootstrap::jsonResponse(['success' => true] + $res, 200, false);
+    }
+
+    /** Reserva archivos para evitar colisiones entre agentes en paralelo. */
+    public function reserveLeases(string $id, array $input, string $client = 'mcp'): void
+    {
+        $roleKey = trim((string)($input['role_key'] ?? $input['role'] ?? ''));
+        if ($roleKey === '' || !$this->repo->roleExists($roleKey)) {
+            Bootstrap::fail("El rol '{$roleKey}' no existe o está vacío", 422);
+        }
+        $files = $input['files'] ?? null;
+        if (!is_array($files) || empty($files)) {
+            Bootstrap::fail('files debe ser una lista no vacía de rutas de archivo', 422);
+        }
+        $task = $this->repo->getTask($id);
+        if (!$task) {
+            Bootstrap::fail('Historia de usuario no encontrada', 404);
+        }
+        if ($client !== 'web') {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+        }
+        $ttl = isset($input['ttl_minutes']) && is_numeric($input['ttl_minutes']) ? (int)$input['ttl_minutes'] : 60;
+        $branch = isset($input['branch']) && is_string($input['branch']) && trim($input['branch']) !== '' ? trim($input['branch']) : null;
+        $worktree = isset($input['worktree_path']) && is_string($input['worktree_path']) && trim($input['worktree_path']) !== '' ? trim($input['worktree_path']) : null;
+
+        $res = $this->repo->reserveFiles($id, $roleKey, $files, $ttl, $branch, $worktree, $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409), isset($res['conflicts']) ? ['conflicts' => $res['conflicts']] : []);
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** Libera las reservas de archivos de una historia. */
+    public function releaseLeases(string $id, array $input = []): void
+    {
+        $files = isset($input['files']) && is_array($input['files']) ? $input['files'] : null;
+        $res = $this->repo->releaseFileLeases($id, $files);
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** Plan Approval Gate: registra el plan técnico previo a escribir código. */
+    public function submitPlan(string $id, array $input, string $client = 'mcp'): void
+    {
+        $roleKey = trim((string)($input['role_key'] ?? $input['role'] ?? ''));
+        if ($roleKey === '' || !$this->repo->roleExists($roleKey)) {
+            Bootstrap::fail("El rol '{$roleKey}' no existe o está vacío", 422);
+        }
+        $summary = trim((string)($input['summary'] ?? ''));
+        if (mb_strlen($summary) < 10) {
+            Bootstrap::fail('summary del plan debe tener al menos 10 caracteres', 422);
+        }
+        $task = $this->repo->getTask($id);
+        if (!$task) {
+            Bootstrap::fail('Historia de usuario no encontrada', 404);
+        }
+        if ($client !== 'web') {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+        }
+        $strList = static fn($raw): array => is_array($raw)
+            ? array_values(array_filter(array_map(static fn($v) => is_string($v) ? trim($v) : '', $raw)))
+            : [];
+
+        $res = $this->repo->submitPlan($id, $roleKey, [
+            'summary'        => $summary,
+            'steps'          => $strList($input['steps'] ?? []),
+            'files_to_touch' => $strList($input['files_to_touch'] ?? []),
+            'risks'          => $strList($input['risks'] ?? []),
+        ], $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** Plan Approval Gate: aprueba o solicita ajustes al plan técnico. */
+    public function approvePlan(string $id, array $input, string $client = 'mcp'): void
+    {
+        $decision = trim((string)($input['decision'] ?? ''));
+        if (!in_array($decision, ['approve', 'request_changes'], true)) {
+            Bootstrap::fail('decision debe ser "approve" o "request_changes"', 422);
+        }
+        $reviewer = trim((string)($input['reviewer_role'] ?? $input['role_key'] ?? ''));
+        if ($reviewer === '' || !$this->repo->roleExists($reviewer)) {
+            Bootstrap::fail("El rol revisor '{$reviewer}' no existe o está vacío", 422);
+        }
+        $notes = trim((string)($input['notes'] ?? ''));
+        $res = $this->repo->approvePlan($id, $decision, $reviewer, $notes, $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** Vincula metadatos Git/GitHub (branch, worktree_path, pr_url, issue_url, issue_number, commit_sha) a una historia. */
+    public function linkGit(string $id, array $input, string $client = 'mcp'): void
+    {
+        $allowed = ['branch', 'worktree_path', 'pr_url', 'issue_url', 'issue_number', 'commit_sha'];
+        $meta = [];
+        foreach ($allowed as $k) {
+            if (array_key_exists($k, $input) && $input[$k] !== null && $input[$k] !== '') {
+                $meta[$k] = is_int($input[$k]) ? $input[$k] : trim((string)$input[$k]);
+            }
+        }
+        if (empty($meta)) {
+            Bootstrap::fail('Debes indicar al menos un campo git: branch, worktree_path, pr_url, issue_url, issue_number o commit_sha', 422);
+        }
+        $roleKey = isset($input['role_key']) && is_string($input['role_key']) && trim($input['role_key']) !== '' ? trim($input['role_key']) : null;
+        $res = $this->repo->linkGitMeta($id, $meta, $roleKey, $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 404));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** Importación por lote de historias (ej. desde PRD o issues) con resolución de dependencias relativas (#0, #1...). */
+    public function batchCreate(array $input): void
+    {
+        $items = $input['tasks'] ?? null;
+        if (!is_array($items) || empty($items) || count($items) > 30) {
+            Bootstrap::fail('tasks debe ser una lista de entre 1 y 30 historias', 422);
+        }
+        $client = trim((string)($input['client'] ?? 'mcp')) ?: 'mcp';
+        $created = [];
+        $indexToId = [];
+
+        try {
+            foreach ($items as $idx => $item) {
+                if (!is_array($item)) {
+                    throw new \InvalidArgumentException("Elemento #{$idx} inválido");
+                }
+                if (!empty($item['depends_on']) && is_array($item['depends_on'])) {
+                    $resolved = [];
+                    foreach ($item['depends_on'] as $dep) {
+                        $d = trim((string)$dep);
+                        if (preg_match('/^#(\d+)$/', $d, $m)) {
+                            $refIdx = (int)$m[1];
+                            if (!isset($indexToId[$refIdx])) {
+                                throw new \InvalidArgumentException("Dependencia relativa '{$d}' en historia #{$idx} apunta a un índice aún no creado");
+                            }
+                            $resolved[] = $indexToId[$refIdx];
+                        } elseif ($d !== '') {
+                            $resolved[] = $d;
+                        }
+                    }
+                    $item['depends_on'] = $resolved;
+                }
+                $task = $this->board->createTask($item, $client, isset($input['created_by']) ? (string)$input['created_by'] : null);
+                $indexToId[$idx] = $task['id'];
+                $created[] = [
+                    'id'          => $task['id'],
+                    'title'       => $task['title'],
+                    'assigned_to' => $task['assigned_to'],
+                    'priority'    => $task['priority'],
+                    'depends_on'  => $task['depends_on'] ?? [],
+                ];
+            }
+        } catch (\InvalidArgumentException $e) {
+            Bootstrap::fail($e->getMessage(), 422);
+        } catch (\RuntimeException $e) {
+            $code = $e->getCode() >= 400 && $e->getCode() < 600 ? $e->getCode() : 409;
+            Bootstrap::fail($e->getMessage(), $code);
+        }
+
+        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created], 201);
+    }
+
+    /** Registra telemetría de uso de tokens/costo desde clientes MCP externos. */
+    public function reportUsage(array $input): void
+    {
+        $model = trim((string)($input['model'] ?? ''));
+        if ($model === '') {
+            Bootstrap::fail('model es obligatorio para registrar telemetría de uso', 422);
+        }
+        $record = $this->repo->recordExternalUsage($input);
+        Bootstrap::jsonResponse(['success' => true, 'usage' => $record], 201);
     }
 }
 

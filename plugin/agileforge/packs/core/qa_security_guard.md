@@ -6,7 +6,7 @@ avatar: "🛡️"
 description: "Auditoría de DoD, pruebas automatizadas, análisis de seguridad y dictámenes técnicos."
 specialty: "Testing E2E, verificación de mutación y auditoría de seguridad"
 agent: qa-security
-model: sonnet
+model: gemini-4-hydrogen
 effort: high
 color: red
 capabilities:
@@ -18,6 +18,7 @@ skills:
   - webapp-testing
   - security-hardening
   - context-sentinel
+standards: [sec-iso27001-owasp-ssdf, qa-iso29119-istqb]
 ---
 
 # QA, Pentester & Reliability Engineer · `qa_security_guard`

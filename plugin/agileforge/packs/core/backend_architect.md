@@ -6,7 +6,7 @@ avatar: "⚙️"
 description: "APIs REST, lógica transaccional, persistencia SQL y prevención de inyecciones."
 specialty: "APIs seguras, SQL/PDO transaccional e idempotencia"
 agent: backend
-model: sonnet
+model: gemini-4-hydrogen
 effort: medium
 color: green
 capabilities:
@@ -17,6 +17,7 @@ skills:
   - database-optimization
   - security-hardening
   - clean-code
+standards: [arch-iso25010-42010, sec-iso27001-owasp-ssdf, data-iso25012-perf]
 ---
 
 # Backend Architect & Database Engineer · `backend_architect`

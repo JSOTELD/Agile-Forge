@@ -127,7 +127,7 @@ class BoardService
         return $row ?: null;
     }
 
-    /** Busca un rol por id exacto o por nombre/alias aproximado (útil para lo que escribe una IA). */
+    /** Busca un rol por id exacto, slug de agente/alias legado o nombre aproximado (útil para lo que escribe una IA). */
     public function matchRoleId(string $text): ?string
     {
         $text = trim($text);
@@ -135,15 +135,61 @@ class BoardService
             return null;
         }
         $roles = $this->pdo->query("SELECT id, name, alias FROM roles")->fetchAll();
+        $idsByLow = [];
         foreach ($roles as $r) {
-            if (strcasecmp($r['id'], $text) === 0) {
-                return $r['id'];
+            $idsByLow[mb_strtolower((string)$r['id'])] = (string)$r['id'];
+            if (strcasecmp((string)$r['id'], $text) === 0) {
+                return (string)$r['id'];
             }
         }
-        $needle = mb_strtolower($text);
+
+        $low = mb_strtolower($text);
+        $snake = str_replace('-', '_', $low);
+        if (isset($idsByLow[$snake])) {
+            return $idsByLow[$snake];
+        }
+
+        $legacyMap = [
+            'chief-architect'   => 'lead_architect',
+            'chief_architect'   => 'lead_architect',
+            'backend'           => 'backend_architect',
+            'frontend'          => 'frontend_master',
+            'qa-security'       => 'qa_security_guard',
+            'qa_security'       => 'qa_security_guard',
+            'legal-compliance'  => 'legal_counsel',
+            'legal_compliance'  => 'legal_counsel',
+            'creative-director' => 'creative_director',
+            'project-manager'   => 'project_manager',
+            'devops-release'    => 'devops_release',
+            'devops_release'    => 'devops_release',
+            'data-performance'  => 'data_performance',
+            'data_performance'  => 'data_performance',
+            'mcp-integrator'    => 'mcp_integrator',
+            'mcp_integrator'    => 'mcp_integrator',
+            'a11y-ux-auditor'   => 'a11y_ux_auditor',
+            'a11y_ux_auditor'   => 'a11y_ux_auditor',
+            'graph-curator'     => 'graph_curator',
+            'graph_curator'     => 'graph_curator',
+            'tester'            => 'tester',
+        ];
+        if (isset($legacyMap[$low]) && isset($idsByLow[$legacyMap[$low]])) {
+            return $idsByLow[$legacyMap[$low]];
+        }
+
+        try {
+            foreach ($this->registry()->all() as $regId => $regRole) {
+                $agentSlug = mb_strtolower(trim((string)($regRole['agent'] ?? '')));
+                if ($agentSlug !== '' && $agentSlug === $low && isset($idsByLow[mb_strtolower((string)$regId)])) {
+                    return $idsByLow[mb_strtolower((string)$regId)];
+                }
+            }
+        } catch (\Throwable $e) {
+            // Si el registro en archivos no está disponible, se continúa con la coincidencia de BD
+        }
+
         foreach ($roles as $r) {
-            if (str_contains(mb_strtolower($r['name'] . ' ' . $r['alias'] . ' ' . $r['id']), $needle)) {
-                return $r['id'];
+            if (str_contains(mb_strtolower($r['name'] . ' ' . $r['alias'] . ' ' . $r['id']), $low)) {
+                return (string)$r['id'];
             }
         }
         return null;
@@ -209,11 +255,28 @@ class BoardService
             throw new InvalidArgumentException("El proyecto '{$projectId}' no existe");
         }
 
+        $dependsOn = [];
+        if (isset($in['depends_on'])) {
+            if (!is_array($in['depends_on'])) {
+                throw new InvalidArgumentException('depends_on debe ser una lista de IDs de historia');
+            }
+            foreach ($in['depends_on'] as $dep) {
+                if (!is_string($dep) || trim($dep) === '') {
+                    throw new InvalidArgumentException('depends_on debe contener solo IDs de historia no vacíos');
+                }
+                $d = trim($dep);
+                if (!in_array($d, $dependsOn, true)) {
+                    $dependsOn[] = $d;
+                }
+            }
+        }
+        $dependsOnJson = $dependsOn ? json_encode($dependsOn, JSON_UNESCAPED_UNICODE) : null;
+
         $givenId = !empty($in['id']) && preg_match('/^[A-Za-z0-9_-]{2,40}$/', (string)$in['id']) ? (string)$in['id'] : null;
         $id = '';
 
         // El ID se calcula DENTRO de la transacción BEGIN IMMEDIATE (H4): lectura del máximo + INSERT atómicos
-        Database::transaction(function (PDO $pdo) use (&$id, $givenId, &$prompt, $projectId, $title, $points, $matched, $priority, $status, $userStory, $dod, $description, $skills, $client, $actor) {
+        Database::transaction(function (PDO $pdo) use (&$id, $givenId, &$prompt, $projectId, $title, $points, $matched, $priority, $status, $userStory, $dod, $description, $skills, $dependsOn, $dependsOnJson, $client, $actor) {
             if ($givenId !== null) {
                 $check = $pdo->prepare("SELECT 1 FROM tasks WHERE id = ?");
                 $check->execute([$givenId]);
@@ -222,16 +285,19 @@ class BoardService
                 }
             }
             $id = $givenId ?? self::nextId($pdo, 'tasks', 'US-');
+            if (in_array($id, $dependsOn, true)) {
+                throw new InvalidArgumentException("La historia '{$id}' no puede depender de sí misma");
+            }
             if ($prompt === '') {
                 $prompt = $this->missionPrompt($id, $title, $matched, $userStory, $dod, $description, $skills);
             }
             try {
                 $stmt = $pdo->prepare(
-                    "INSERT INTO tasks (id, project_id, title, story_points, assigned_to, priority, status, user_story, dod, description, skills_json, prompt_template)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    "INSERT INTO tasks (id, project_id, title, story_points, assigned_to, priority, status, user_story, dod, description, skills_json, prompt_template, depends_on_json)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 );
                 $stmt->execute([$id, $projectId, $title, $points, $matched, $priority, $status, $userStory, $dod, $description,
-                    json_encode($skills, JSON_UNESCAPED_UNICODE), $prompt]);
+                    json_encode($skills, JSON_UNESCAPED_UNICODE), $prompt, $dependsOnJson]);
             } catch (\PDOException $pe) {
                 if ($pe->getCode() === '23000' || str_contains($pe->getMessage(), 'UNIQUE')) {
                     throw new RuntimeException("La historia '{$id}' ya existe", 409);
@@ -240,7 +306,7 @@ class BoardService
             }
 
             $e = $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, 'task_created', ?)");
-            $e->execute([$id, $actor ?? $matched, $client, json_encode(['title' => $title, 'status' => $status, 'by' => $actor], JSON_UNESCAPED_UNICODE)]);
+            $e->execute([$id, $actor ?? $matched, $client, json_encode(['title' => $title, 'status' => $status, 'by' => $actor, 'depends_on' => $dependsOn], JSON_UNESCAPED_UNICODE)]);
         });
 
         return $this->repo->getTask($id) ?? ['id' => $id];
@@ -254,6 +320,25 @@ class BoardService
         $task = $this->repo->getTask($id);
         if (!$task) {
             throw new InvalidArgumentException("La historia {$id} no existe");
+        }
+
+        if ($client !== 'web') {
+            $activeId = $this->activeProjectId();
+            if (!empty($task['project_id']) && (string)$task['project_id'] !== $activeId) {
+                throw new InvalidArgumentException("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.");
+            }
+            $ev = is_array($task['review_evidence'] ?? null)
+                ? $task['review_evidence']
+                : (json_decode((string)($task['review_evidence_json'] ?? ''), true) ?: []);
+            if (($task['status'] ?? '') === 'revision' && !empty($ev['qa_approved'])) {
+                throw new InvalidArgumentException('Aprobada por QA: espera la firma humana en el panel');
+            }
+            if (!empty($task['locked_by'])) {
+                $lockedAt = Repository::utcTimestamp($task['locked_at'] ?? null) ?? time();
+                if ((time() - $lockedAt) < 1800 && ($actor === null || $actor === '' || $actor !== $task['locked_by'])) {
+                    throw new InvalidArgumentException("La historia está bloqueada por el rol: {$task['locked_by']}");
+                }
+            }
         }
 
         $set = [];
@@ -302,6 +387,9 @@ class BoardService
             }
             if ($st === 'completada' && !$allowComplete) {
                 throw new InvalidArgumentException('Marcar una historia como completada requiere tu aprobación desde el tablero.');
+            }
+            if ($st === 'revision' && $client !== 'web') {
+                throw new InvalidArgumentException('No se puede mover directamente a revisión sin evidencia: usa submit_for_review con las pruebas ejecutadas.');
             }
             $set[] = 'status = ?';
             $params[] = $st;

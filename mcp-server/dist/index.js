@@ -5,22 +5,47 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { sessionBriefMain } from './brief.js';
 import { WriteClient } from './client-write.js';
 import { envWantsView, loadConfig } from './config.js';
+import { startStreamableHttpServer } from './http.js';
+import { registerPrompts } from './prompts.js';
 import { registerEngineTools } from './tools/engine.js';
 import { registerReadResources, registerReadTools } from './tools/read.js';
 import { registerWriteTools } from './tools/write.js';
-const VERSION = '2.4.0';
+import { registerUiAppResource } from './ui-app.js';
+const VERSION = '3.0.0';
 // AGILEFORGE_MODE=vista degrada este servidor a solo lectura (usa el token de vista).
 const cfg = loadConfig(envWantsView() ? 'vista' : 'control');
 if (process.argv.includes('--session-brief')) {
     await sessionBriefMain(cfg);
 }
 const client = new WriteClient(cfg);
-const server = new McpServer({ name: 'agileforge', version: VERSION });
-registerReadTools(server, client);
-registerReadResources(server, client, { roles: cfg.mode === 'control' });
-if (cfg.mode === 'control') {
-    registerWriteTools(server, client);
-    if (cfg.engineTools)
-        registerEngineTools(server, client);
+function createServer() {
+    const server = new McpServer({ name: 'agileforge', version: VERSION });
+    registerReadTools(server, client);
+    registerReadResources(server, client, { roles: cfg.mode === 'control' });
+    registerUiAppResource(server, client);
+    registerPrompts(server, cfg.mode);
+    if (cfg.mode === 'control') {
+        registerWriteTools(server, client);
+        if (cfg.engineTools)
+            registerEngineTools(server, client);
+    }
+    return server;
 }
-await server.connect(new StdioServerTransport());
+const wantsHttp = process.argv.includes('--http') || (process.env.AGILEFORGE_MCP_TRANSPORT || '').toLowerCase() === 'http';
+if (wantsHttp) {
+    const portArg = process.argv.find((a) => a.startsWith('--port='));
+    const port = Number(portArg ? portArg.slice(7) : (process.env.AGILEFORGE_MCP_PORT || 3100));
+    const host = process.env.AGILEFORGE_MCP_HOST || '127.0.0.1';
+    const authToken = process.env.AGILEFORGE_MCP_HTTP_TOKEN || undefined;
+    const started = await startStreamableHttpServer(createServer, {
+        host,
+        port: Number.isFinite(port) ? port : 3100,
+        authToken,
+        serverName: 'agileforge',
+        version: VERSION,
+    });
+    process.stderr.write(`AgileForge MCP Streamable HTTP escuchando en http://${host}:${started.port}/mcp\n`);
+}
+else {
+    await createServer().connect(new StdioServerTransport());
+}

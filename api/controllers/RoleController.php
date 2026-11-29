@@ -16,6 +16,7 @@ use AgileForge\Services\LlmService;
 use PDO;
 
 require_once dirname(__DIR__) . '/services/EngineService.php';
+require_once dirname(__DIR__) . '/services/RoleRegistry.php';
 
 class RoleController
 {
@@ -30,9 +31,11 @@ class RoleController
     {
         $pdo = Database::getPdo();
         $stmt = $pdo->query("SELECT * FROM roles ORDER BY id ASC");
+        $reg = \AgileForge\Services\RoleRegistry::forProject($this->repo->getActiveProject() ?: null);
         $roles = [];
         while ($row = $stmt->fetch()) {
             $row['assigned_skills'] = json_decode($row['assigned_skills_json'] ?? '[]', true);
+            $row['capabilities'] = $reg->capabilities((string)$row['id']);
             $roles[] = $row;
         }
         Bootstrap::jsonResponse(['success' => true, 'count' => count($roles), 'roles' => $roles]);
@@ -162,8 +165,14 @@ class RoleController
         }, $rawMemories);
 
         $systemPrompt = "Eres {$role['name']} ({$role['alias']}) en AgileForge. Tu especialidad es {$role['specialty']}. Opera bajo la normativa de {$jurisdiction['country_name']} {$jurisdiction['flag']}.";
-        $caps = \AgileForge\Services\RoleRegistry::forProject($this->repo->getActiveProject() ?: null)->capabilities($role['id']);
+        $reg = \AgileForge\Services\RoleRegistry::forProject($this->repo->getActiveProject() ?: null);
+        $caps = $reg->capabilities($role['id']);
+        $roleDef = $reg->get($role['id']);
+        $standards = array_values(array_map('strval', (array)($roleDef['standards'] ?? [])));
         $systemPrompt .= ' Capacidades en el tablero: ' . ($caps ? implode(', ', $caps) : 'ninguna (solo lectura y comentarios)') . '.';
+        if (!empty($standards)) {
+            $systemPrompt .= ' Estándares de referencia bajo demanda (consultar con get_standard cuando aplique): ' . implode(', ', $standards) . '.';
+        }
         if (!empty($compactMemories)) {
             $systemPrompt .= "\n\nMemoria contextual previa del rol en este proyecto:\n";
             foreach ($compactMemories as $cm) {
@@ -181,6 +190,7 @@ class RoleController
             'ai_provider'        => $role['ai_provider'],
             'description'        => $role['description'],
             'active_skills'      => $skillsInfo,
+            'standards'          => $standards,
             'legal_jurisdiction' => $jurisdiction,
             'memories'           => $compactMemories,
             'system_prompt'      => $systemPrompt,

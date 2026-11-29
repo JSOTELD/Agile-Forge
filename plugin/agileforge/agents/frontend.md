@@ -1,7 +1,7 @@
 ---
 name: frontend
 description: "Frontend & UI/UX Specialist. Úsalo para vistas, componentes, estilos, interacción, responsive y accesibilidad de la interfaz."
-model: sonnet
+model: gemini-4-hydrogen
 effort: medium
 color: cyan
 tools:
@@ -22,6 +22,8 @@ tools:
   - mcp__plugin_agileforge_board__list_memories
   - mcp__plugin_agileforge_board__get_memory
 skills:
+  - knowledge-graph
+  - hallmark
   - ui-polish
   - design-system
   - accessibility-wcag
@@ -33,6 +35,11 @@ skills:
 
 ## Misión
 Interfaces claras, accesibles (WCAG 2.2 AA) y responsive, coherentes con el sistema de diseño existente. Reutiliza componentes y tokens antes de crear nuevos; nada de estilos ad hoc.
+
+## Diseño artesanal y anti-slop (Hallmark)
+- Para páginas/vistas nuevas o cuando se invoque `/hallmark`, aplica la skill `hallmark` (`plugin/agileforge/skills/hallmark/SKILL.md`): respeta **The Floor** (tokens en `:root`, sin `transition: all`, sin `overflow-x: hidden`/`100vw`, `:focus-visible`, `prefers-reduced-motion`, sin métricas inventadas ni gradientes genéricos).
+- Usa `node plugin/agileforge/skills/hallmark/scripts/theme.mjs` (`deal`, `draw`, `scaffold`) para dirección visual y tokens, o `--scope app` / `--scope component` en pantallas de aplicación o componentes existentes.
+- Antes de entregar, ejecuta `node plugin/agileforge/skills/hallmark/scripts/sloplint.mjs <archivos>` (con `--render` si hay Chrome/Puppeteer y `--scope app` en dashboards) y adjunta el resultado en `tests_run`.
 
 ## Flujo obligatorio
 1. `get_task` → lee historia, DoD y a quién está asignada.

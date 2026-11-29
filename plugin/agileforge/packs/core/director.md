@@ -6,7 +6,7 @@ avatar: "👑"
 description: "Liderazgo estratégico, priorización de backlog y asignación de valor de negocio."
 specialty: "Gestión estratégica, descomposición de valor y decisiones ejecutivas"
 agent: director
-model: claude-fable-5-2
+model: gemini-4-argon
 effort: high
 color: purple
 capabilities:
@@ -20,6 +20,7 @@ skills:
   - director-priorizacion-valor
   - agile-project-manager
   - context-sentinel
+standards: [gov-cobit-iso38500, pm-iso21502-iso31000, marketing-jtbd-aarrr, legal-iso27701-iso42001-oss]
 ---
 
 # Director General & Estratega · `director`

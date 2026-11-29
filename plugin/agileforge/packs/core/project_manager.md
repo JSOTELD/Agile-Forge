@@ -6,7 +6,7 @@ avatar: "⏱️"
 description: "Seguimiento de sprint, facilitación de dailies y desbloqueo de impedimentos."
 specialty: "Facilitación ágil, cadencia y métricas de flujo"
 agent: project-manager
-model: haiku
+model: gemini-3.8-flash
 effort: low
 color: yellow
 capabilities:
@@ -16,6 +16,7 @@ capabilities:
 skills:
   - agile-project-manager
   - context-sentinel
+standards: [pm-iso21502-iso31000, gov-cobit-iso38500]
 ---
 
 # Project Manager & Scrum Master · `project_manager`

@@ -101,6 +101,58 @@ if ($res === 'sprint') {
     }
 }
 
+if ($res === 'graph') {
+    if (($segments[1] ?? '') === 'health' && $method === 'GET') {
+        $settingCtrl->graphHealth();
+    }
+    if (($segments[1] ?? '') === 'sync' && $method === 'POST') {
+        $settingCtrl->syncBitacora(Bootstrap::requireJsonBody());
+    }
+}
+
+if ($res === 'search' && $method === 'GET') {
+    $q = trim((string)($_GET['q'] ?? ''));
+    if (mb_strlen($q) < 2) {
+        Bootstrap::fail('El parámetro q es obligatorio y debe tener al menos 2 caracteres.', 422);
+    }
+    $scope = trim((string)($_GET['scope'] ?? 'all'));
+    if (!in_array($scope, ['all', 'tasks', 'memories', 'decisions', 'meetings'], true)) {
+        Bootstrap::fail("scope inválido: '{$scope}'. Valores: all, tasks, memories, decisions, meetings.", 422);
+    }
+    $project = isset($_GET['project']) && $_GET['project'] !== '' ? (string)$_GET['project'] : null;
+    $limit = isset($_GET['limit']) && is_numeric($_GET['limit']) ? max(1, min(50, (int)$_GET['limit'])) : 15;
+    try {
+        Bootstrap::jsonResponse(['success' => true] + $repo->searchBoard($q, $scope, $project, $limit), 200, false);
+    } catch (\InvalidArgumentException $e) {
+        Bootstrap::fail($e->getMessage(), 404);
+    }
+}
+
+if ($res === 'leases' && $method === 'GET') {
+    $taskCtrl->listLeases($_GET);
+}
+
+if ($res === 'standards' && $method === 'GET') {
+    require_once __DIR__ . '/services/StandardsCatalog.php';
+    $stdId = $segments[1] ?? null;
+    if ($stdId === null) {
+        $role = isset($_GET['role']) && $_GET['role'] !== '' ? (string)$_GET['role'] : null;
+        $q = isset($_GET['q']) && $_GET['q'] !== '' ? (string)$_GET['q'] : null;
+        $list = \AgileForge\Services\StandardsCatalog::list($role, $q);
+        Bootstrap::jsonResponse(['success' => true, 'count' => count($list), 'standards' => $list], 200, false);
+    } else {
+        $std = \AgileForge\Services\StandardsCatalog::get($stdId);
+        if (!$std) {
+            Bootstrap::fail("Estándar '{$stdId}' no encontrado", 404);
+        }
+        Bootstrap::jsonResponse(['success' => true, 'standard' => $std], 200, false);
+    }
+}
+
+if ($res === 'usage' && $method === 'POST') {
+    $taskCtrl->reportUsage(Bootstrap::requireJsonBody());
+}
+
 if ($res === 'tasks') {
     $taskId = $segments[1] ?? null;
     $subAction = $segments[2] ?? null;
@@ -112,6 +164,10 @@ if ($res === 'tasks') {
             $input = Bootstrap::requireJsonBody();
             $taskCtrl->create($input);
         }
+    } elseif ($taskId === 'next' && $subAction === null && $method === 'GET') {
+        $taskCtrl->next($_GET);
+    } elseif ($taskId === 'batch' && $subAction === null && $method === 'POST') {
+        $taskCtrl->batchCreate(Bootstrap::requireJsonBody());
     } else {
         if ($subAction === null) {
             if ($method === 'GET') {
@@ -120,6 +176,34 @@ if ($res === 'tasks') {
         } elseif ($subAction === 'claim' && $method === 'POST') {
             $input = Bootstrap::requireJsonBody();
             $taskCtrl->claim($taskId, (string)($input['role_key'] ?? $input['role'] ?? ''), (string)($input['client'] ?? 'mcp'));
+        } elseif ($subAction === 'heartbeat' && $method === 'POST') {
+            $input = Bootstrap::requireJsonBody();
+            $taskCtrl->heartbeat($taskId, (string)($input['role_key'] ?? $input['role'] ?? ''), (string)($input['client'] ?? 'mcp'));
+        } elseif ($subAction === 'handoff' && $method === 'POST') {
+            $input = Bootstrap::requireJsonBody();
+            $taskCtrl->handoff($taskId, $input, (string)($input['client'] ?? 'mcp'));
+        } elseif ($subAction === 'plan' && $method === 'POST') {
+            $input = Bootstrap::requireJsonBody();
+            if (($segments[3] ?? '') === 'approve') {
+                $taskCtrl->approvePlan($taskId, $input, (string)($input['client'] ?? 'mcp'));
+            } else {
+                $taskCtrl->submitPlan($taskId, $input, (string)($input['client'] ?? 'mcp'));
+            }
+        } elseif ($subAction === 'git' && $method === 'POST') {
+            $input = Bootstrap::requireJsonBody();
+            $taskCtrl->linkGit($taskId, $input, (string)($input['client'] ?? 'mcp'));
+        } elseif ($subAction === 'leases') {
+            if ($method === 'POST' && ($segments[3] ?? '') === 'release') {
+                $input = Bootstrap::requireJsonBody();
+                $taskCtrl->releaseLeases($taskId, $input);
+            } elseif ($method === 'POST') {
+                $input = Bootstrap::requireJsonBody();
+                $taskCtrl->reserveLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
+            } elseif ($method === 'DELETE') {
+                $raw = file_get_contents('php://input');
+                $input = $raw ? (json_decode($raw, true) ?: []) : [];
+                $taskCtrl->releaseLeases($taskId, $input);
+            }
         } elseif ($subAction === 'status' && $method === 'POST') {
             $input = Bootstrap::requireJsonBody();
             $taskCtrl->updateStatus(
@@ -144,7 +228,8 @@ if ($res === 'tasks') {
                 (string)($input['decision'] ?? ''),
                 (array)($input['checklist'] ?? []),
                 (string)($input['reviewer_role'] ?? $input['reviewer'] ?? ''),
-                is_array($input['verification'] ?? null) ? $input['verification'] : null
+                is_array($input['verification'] ?? null) ? $input['verification'] : null,
+                is_string($input['client'] ?? null) && $input['client'] !== '' ? $input['client'] : 'mcp'
             );
         } elseif ($subAction === 'comments' && $method === 'POST') {
             $input = Bootstrap::requireJsonBody();
@@ -273,6 +358,8 @@ Bootstrap::jsonResponse([
         'GET  /api/memories[?project=<id>&role=<id>&type=<type>]',
         'GET  /api/memories/{id}',
         'POST /api/memories',
-        'DELETE /api/memories/{id}'
+        'DELETE /api/memories/{id}',
+        'GET  /api/graph/health',
+        'POST /api/graph/sync'
     ]
 ], 404);
