@@ -19,7 +19,7 @@ if (process.argv.includes('--session-brief')) {
 }
 
 const client = new ReadClient(cfg);
-const VERSION = '3.0.0';
+const VERSION = '3.0.1';
 const server = new McpServer({ name: 'agileforge-vista', version: VERSION });
 
 registerReadTools(server, client);

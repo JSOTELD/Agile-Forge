@@ -343,26 +343,51 @@ class TaskController
         $evidence['tests_run'] = $testsRun;
         $evidence['summary'] = $summary;
 
-        // Verificación opcional de existencia real de archivos en el workspace del proyecto
+        // Verificación opcional de existencia real de archivos en el workspace del proyecto (AUD-02: anti path-traversal)
         if (!empty($evidence['verify_git'])) {
             $proj = $this->repo->resolveProject($task['project_id'] ?? null);
             $ws = trim((string)($proj['path'] ?? ''));
             if ($ws === '' || $ws === '.') {
                 $ws = dirname(__DIR__, 2);
             }
+            $wsReal = realpath($ws) ?: $ws;
+            $wsNorm = rtrim(str_replace('\\', '/', $wsReal), '/') . '/';
             $missing = [];
+            $outside = [];
             foreach ($filesChanged as $fp) {
+                if (str_contains($fp, "\0") || preg_match('#(^|[\\\\/])\.\.([\\\\/]|$)#', $fp)) {
+                    $outside[] = $fp;
+                    continue;
+                }
                 $isAbs = str_starts_with($fp, '/') || str_starts_with($fp, '\\') || (bool)preg_match('#^[A-Za-z]:[\\\\/]#', $fp);
-                $full = $isAbs ? $fp : rtrim($ws, '/\\') . DIRECTORY_SEPARATOR . ltrim($fp, '/\\');
-                if (!file_exists($full)) {
+                $candidate = $isAbs ? $fp : rtrim($wsReal, '/\\') . DIRECTORY_SEPARATOR . ltrim($fp, '/\\');
+                $candNorm = str_replace('\\', '/', $candidate);
+                $inPrefix = DIRECTORY_SEPARATOR === '\\'
+                    ? str_starts_with(strtolower($candNorm), strtolower($wsNorm))
+                    : str_starts_with($candNorm, $wsNorm);
+                if (!$inPrefix) {
+                    $outside[] = $fp;
+                    continue;
+                }
+                $resolved = realpath($candidate);
+                if ($resolved === false) {
                     $missing[] = $fp;
+                    continue;
+                }
+                $resNorm = str_replace('\\', '/', $resolved);
+                $inside = DIRECTORY_SEPARATOR === '\\'
+                    ? str_starts_with(strtolower($resNorm), strtolower($wsNorm))
+                    : str_starts_with($resNorm, $wsNorm);
+                if (!$inside) {
+                    $outside[] = $fp;
                 }
             }
             $evidence['git_verification'] = [
-                'checked'       => true,
-                'workspace'     => $ws,
-                'missing_files' => $missing,
-                'all_exist'     => empty($missing),
+                'checked'           => true,
+                'workspace'         => $wsReal,
+                'missing_files'     => $missing,
+                'outside_workspace' => $outside,
+                'all_exist'         => empty($missing) && empty($outside),
             ];
         }
 
@@ -1040,8 +1065,18 @@ class TaskController
     }
 
     /** Libera las reservas de archivos de una historia. */
-    public function releaseLeases(string $id, array $input = []): void
+    public function releaseLeases(string $id, array $input = [], string $client = 'mcp'): void
     {
+        $task = $this->repo->getTask($id);
+        if (!$task) {
+            Bootstrap::fail('Historia de usuario no encontrada', 404);
+        }
+        if ($client !== 'web') {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+        }
         $files = isset($input['files']) && is_array($input['files']) ? $input['files'] : null;
         $res = $this->repo->releaseFileLeases($id, $files);
         Bootstrap::jsonResponse($res);
@@ -1095,6 +1130,16 @@ class TaskController
         if ($reviewer === '' || !$this->repo->roleExists($reviewer)) {
             Bootstrap::fail("El rol revisor '{$reviewer}' no existe o está vacío", 422);
         }
+        $task = $this->repo->getTask($id);
+        if (!$task) {
+            Bootstrap::fail('Historia de usuario no encontrada', 404);
+        }
+        if ($client !== 'web') {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+        }
         $notes = trim((string)($input['notes'] ?? ''));
         $res = $this->repo->approvePlan($id, $decision, $reviewer, $notes, $client);
         if (!$res['success']) {
@@ -1106,11 +1151,43 @@ class TaskController
     /** Vincula metadatos Git/GitHub (branch, worktree_path, pr_url, issue_url, issue_number, commit_sha) a una historia. */
     public function linkGit(string $id, array $input, string $client = 'mcp'): void
     {
+        $task = $this->repo->getTask($id);
+        if (!$task) {
+            Bootstrap::fail('Historia de usuario no encontrada', 404);
+        }
+        if ($client !== 'web') {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+        }
         $allowed = ['branch', 'worktree_path', 'pr_url', 'issue_url', 'issue_number', 'commit_sha'];
         $meta = [];
         foreach ($allowed as $k) {
             if (array_key_exists($k, $input) && $input[$k] !== null && $input[$k] !== '') {
-                $meta[$k] = is_int($input[$k]) ? $input[$k] : trim((string)$input[$k]);
+                if ($k === 'issue_number') {
+                    if (!is_numeric($input[$k]) || (int)$input[$k] <= 0) {
+                        Bootstrap::fail('issue_number debe ser un entero positivo', 422);
+                    }
+                    $meta[$k] = (int)$input[$k];
+                    continue;
+                }
+                $val = trim((string)$input[$k]);
+                if (str_contains($val, "\0")) {
+                    Bootstrap::fail("{$k} contiene caracteres inválidos", 422);
+                }
+                if ($k === 'pr_url' || $k === 'issue_url') {
+                    if (mb_strlen($val) > 500 || filter_var($val, FILTER_VALIDATE_URL) === false) {
+                        Bootstrap::fail("{$k} debe ser una URL válida (http:// o https://, máximo 500 caracteres)", 422);
+                    }
+                    $scheme = strtolower((string)parse_url($val, PHP_URL_SCHEME));
+                    if (!in_array($scheme, ['http', 'https'], true)) {
+                        Bootstrap::fail("{$k} solo admite esquemas http:// o https://", 422);
+                    }
+                } elseif (mb_strlen($val) > 250) {
+                    Bootstrap::fail("{$k} no puede superar los 250 caracteres", 422);
+                }
+                $meta[$k] = $val;
             }
         }
         if (empty($meta)) {

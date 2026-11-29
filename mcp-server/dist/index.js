@@ -11,7 +11,7 @@ import { registerEngineTools } from './tools/engine.js';
 import { registerReadResources, registerReadTools } from './tools/read.js';
 import { registerWriteTools } from './tools/write.js';
 import { registerUiAppResource } from './ui-app.js';
-const VERSION = '3.0.0';
+const VERSION = '3.0.1';
 // AGILEFORGE_MODE=vista degrada este servidor a solo lectura (usa el token de vista).
 const cfg = loadConfig(envWantsView() ? 'vista' : 'control');
 if (process.argv.includes('--session-brief')) {

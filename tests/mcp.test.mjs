@@ -357,7 +357,10 @@ test('MCP P2/P3: Plan Gate, import_prd, link_git, report_usage, structuredConten
     assert.equal(planApp.isError, false, planApp.text);
     assert.equal(planApp.structuredContent.plan.status, 'approved');
 
-    // 3. link_git (PR, issue, branch, worktree)
+    // 3. link_git (PR, issue, branch, worktree) + AUD-03 rechazo de esquema javascript:
+    const badUrl = await mcp.call('link_git', { task_id: t0.id, pr_url: 'javascript:alert(1)' });
+    assert.equal(badUrl.isError, true, 'link_git aceptó esquema javascript:');
+
     const linked = await mcp.call('link_git', {
       task_id: t0.id,
       branch: 'feat/prd-paso-1',
@@ -367,6 +370,20 @@ test('MCP P2/P3: Plan Gate, import_prd, link_git, report_usage, structuredConten
     });
     assert.equal(linked.isError, false, linked.text);
     assert.equal(linked.structuredContent.git_meta.issue_number, 42);
+
+    // AUD-02: verify_git bloquea path traversal en outside_workspace
+    await mcp.call('claim_task', { task_id: t0.id, role_key: 'backend_architect' });
+    const subTrav = await mcp.call('submit_for_review', {
+      task_id: t0.id,
+      role_key: 'backend_architect',
+      files_changed: ['../../etc/passwd'],
+      tests_run: ['npm test'],
+      summary: 'Prueba de detección de path traversal fuera del workspace',
+      verify_git: true,
+    });
+    assert.equal(subTrav.isError, false, subTrav.text);
+    assert.deepEqual(subTrav.structuredContent.git_verification.outside_workspace, ['../../etc/passwd']);
+    assert.equal(subTrav.structuredContent.git_verification.all_exist, false);
 
     // 4. report_usage (telemetría de tokens/costo externa)
     const usage = await mcp.call('report_usage', {
@@ -435,6 +452,18 @@ test('MCP P2: transporte Streamable HTTP (--http) responde /health y POST /mcp c
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'http-test', version: '1' } } }),
     });
     assert.equal(unauth.status, 401);
+
+    // AUD-04: Origin externo debe responder 403 (anti DNS rebinding)
+    const badOrigin = await fetch(`${url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'https://evil.example.com',
+        authorization: `Bearer ${httpToken}`,
+      },
+      body: '{}',
+    });
+    assert.equal(badOrigin.status, 403);
 
     // Con Bearer token válido responde 200
     const initRes = await fetch(`${url}/mcp`, {

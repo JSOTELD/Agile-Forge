@@ -12,6 +12,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ---
 
+## [3.0.1] - 2026-11-29
+
+### Español
+
+#### Seguridad y Endurecimiento (Auto-Auditoría v3)
+- **Anti-IDOR entre proyectos (`AUD-01`):** `approvePlan()`, `linkGit()` y `releaseLeases()` en `TaskController` ahora verifican existencia de historia (`404`) y pertenencia al proyecto activo (`409`) para clientes no web.
+- **Anti Path-Traversal en `verify_git` (`AUD-02`):** `submitForReview()` valida con `realpath()` que las rutas declaradas permanezcan dentro del workspace del proyecto y reporta `outside_workspace[]` sin sondear archivos del host.
+- **Validación de URLs en `link_git` (`AUD-03`):** `pr_url` e `issue_url` exigen esquema `http://` o `https://` y límite de longitud (`422` ante esquemas `javascript:` o inválidos).
+- **Endurecimiento Streamable HTTP (`AUD-04`):** límite de 1 MB por cuerpo JSON (`413 Payload Too Large`) y validación de cabeceras `Host`/`Origin` en modo loopback contra *DNS rebinding* (`403`).
+- **Integridad de estándares en `RoleRegistry::validate()` (`AUD-06`):** comprueba que cada ID declarado en `standards:` exista en `plugin/agileforge/standards/`.
+
+### English
+
+#### Security & Hardening (v3 Self-Audit)
+- Enforced active-project isolation (`409`) on `approvePlan`, `linkGit`, and `releaseLeases`; blocked path traversal in `verify_git`; restricted `link_git` URLs to `http(s)://`; added 1 MB body limit (`413`) and loopback `Host`/`Origin` DNS-rebinding checks (`403`) to Streamable HTTP; validated `standards:` IDs against `plugin/agileforge/standards/` in `RoleRegistry::validate()`.
+
+---
+
 ## [3.0.0] - 2026-11-29
 
 ### Español

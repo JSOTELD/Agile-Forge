@@ -366,6 +366,15 @@ final class RoleRegistry
                 }
             }
         }
+        $stdDir = self::appRoot() . '/plugin/agileforge/standards';
+        if (isset($data['standards']) && is_array($data['standards']) && is_dir($stdDir)) {
+            foreach ($data['standards'] as $std) {
+                $s = trim((string)$std);
+                if ($s === '' || !preg_match('/^[a-z0-9][a-z0-9_-]{1,63}$/', $s) || !is_file($stdDir . '/' . $s . '.md')) {
+                    $e[] = "Estándar inexistente: «{$s}».";
+                }
+            }
+        }
         $text = json_encode($data, JSON_UNESCAPED_UNICODE) ?: '';
         if (preg_match('/(sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})/', $text)) {
             $e[] = 'El archivo parece contener una clave de API o un token: quítalo.';

@@ -195,14 +195,14 @@ if ($res === 'tasks') {
         } elseif ($subAction === 'leases') {
             if ($method === 'POST' && ($segments[3] ?? '') === 'release') {
                 $input = Bootstrap::requireJsonBody();
-                $taskCtrl->releaseLeases($taskId, $input);
+                $taskCtrl->releaseLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
             } elseif ($method === 'POST') {
                 $input = Bootstrap::requireJsonBody();
                 $taskCtrl->reserveLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
             } elseif ($method === 'DELETE') {
                 $raw = file_get_contents('php://input');
                 $input = $raw ? (json_decode($raw, true) ?: []) : [];
-                $taskCtrl->releaseLeases($taskId, $input);
+                $taskCtrl->releaseLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
             }
         } elseif ($subAction === 'status' && $method === 'POST') {
             $input = Bootstrap::requireJsonBody();
