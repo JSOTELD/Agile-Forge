@@ -61,6 +61,18 @@ const ROLE_ALIASES = {
   'audio-designer': 'audio_designer',
   'game-ui-programmer': 'game_ui_programmer',
   'game-tester': 'game_tester',
+  'story-producer': 'story_producer',
+  screenwriter: 'screenwriter',
+  worldbuilder: 'worldbuilder',
+  'character-writer': 'character_writer',
+  'dialogue-writer': 'dialogue_writer',
+  'script-editor': 'script_editor',
+  'image-designer': 'image_designer',
+  'concept-artist': 'concept_artist',
+  'storyboard-artist': 'storyboard_artist',
+  'motion-designer': 'motion_designer',
+  'voice-director': 'voice_director',
+  'localization-specialist': 'localization_specialist',
 };
 export const normalizeRole = (id) => {
   const k = String(id ?? '').trim();
@@ -74,6 +86,9 @@ const CANONICAL_ROLES = new Set([
   'game_designer', 'game_tech_lead', 'gameplay_programmer', 'graphics_programmer',
   'game_ai_programmer', 'network_programmer', 'level_designer', 'narrative_designer',
   'technical_artist', 'audio_designer', 'game_ui_programmer', 'game_tester',
+  'story_producer', 'screenwriter', 'worldbuilder', 'character_writer',
+  'dialogue_writer', 'script_editor', 'image_designer', 'concept_artist',
+  'storyboard_artist', 'motion_designer', 'voice_director', 'localization_specialist',
 ]);
 const FOLDERS = { US: 'historias', ADR: 'decisiones', MEET: 'reuniones', MEM: 'memoria' };
 const STATUS_LABEL = { backlog: 'Backlog', en_progreso: 'En progreso', revision: 'En revisión', completada: 'Completada' };

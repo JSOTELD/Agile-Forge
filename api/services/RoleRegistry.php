@@ -44,7 +44,7 @@ final class RoleRegistry
     public const RISKY_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit'];
     public const NATIVE_TOOLS = ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'TodoWrite'];
 
-    public const PACKS = ['core', 'software', 'videojuegos'];
+    public const PACKS = ['core', 'software', 'videojuegos', 'historias'];
     public const ID_PATTERN = '/^[a-z][a-z0-9_]{1,47}$/';
 
     /** @var array<string, self> */

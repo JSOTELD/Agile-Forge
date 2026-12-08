@@ -2,15 +2,15 @@
 /**
  * AgileForge - registro de roles en archivos (RFC-001, fase 1)
  *
- *   php bin/roles.php list     [--workspace=DIR] [--pack=core|software|videojuegos|all]
- *   php bin/roles.php validate [--workspace=DIR] [--pack=core|software|videojuegos|all]
- *   php bin/roles.php agents   [--workspace=DIR] [--pack=core|software|videojuegos|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]
+ *   php bin/roles.php list     [--workspace=DIR] [--pack=core|software|videojuegos|historias|all]
+ *   php bin/roles.php validate [--workspace=DIR] [--pack=core|software|videojuegos|historias|all]
+ *   php bin/roles.php agents   [--workspace=DIR] [--pack=core|software|videojuegos|historias|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]
  *
  * list      Roles del pack indicado (por defecto core) y del proyecto, con su origen y capacidades.
  * validate  Validación fija (nivel 1): formato, id, capacidades de la lista cerrada, modelo,
  *           herramientas, skills del catálogo y claves de API escritas por error. Sale con 1 si hay errores.
  * agents    Genera subagentes (.claude/agents/<id>.md, .gemini/agents/<id>.md y/o .agents/skills/af-<id>/SKILL.md)
- *           para los roles del proyecto (<workspace>/.agileforge/roles/*.md) y, si se indica --pack=software|videojuegos|all,
+ *           para los roles del proyecto (<workspace>/.agileforge/roles/*.md) y, si se indica --pack=software|videojuegos|historias|all,
  *           para los del pack. Siempre con lista explícita de herramientas: sin "tools" Claude Code daría
  *           TODAS al subagente. Con --pack=core (por defecto), los roles del core ya están en el plugin.
  *
@@ -227,7 +227,7 @@ switch ($cmd) {
         exit(0);
 
     default:
-        err('Uso: php bin/roles.php list|validate|agents [--workspace=DIR] [--pack=core|software|videojuegos|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]');
+        err('Uso: php bin/roles.php list|validate|agents [--workspace=DIR] [--pack=core|software|videojuegos|historias|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]');
         exit(2);
 }
 

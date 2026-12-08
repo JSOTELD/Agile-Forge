@@ -136,7 +136,7 @@ import { avatarFor, roleLabel, statusLabel, roleCan, capabilityLabel, teamRoles 
 // RFC-001: chips con lo que el rol puede hacer en el tablero, y de dónde sale su definición
 function renderCapabilities(r) {
     const caps = Array.isArray(r.capabilities) ? r.capabilities : [];
-    const src = { core: t('role_src_core', 'pack core'), software: t('role_src_software', 'pack software'), videojuegos: t('role_src_videojuegos', 'pack videojuegos'), project: t('role_src_project', 'rol del proyecto'), db: t('role_src_db', 'sin archivo de rol') }[r.role_source] || '';
+    const src = { core: t('role_src_core', 'pack core'), software: t('role_src_software', 'pack software'), videojuegos: t('role_src_videojuegos', 'pack videojuegos'), historias: t('role_src_historias', 'pack historias'), project: t('role_src_project', 'rol del proyecto'), db: t('role_src_db', 'sin archivo de rol') }[r.role_source] || '';
     const chips = caps.length
         ? caps.map(c => `<span class="cap-chip" title="${escapeHtml(c)}">${escapeHtml(capabilityLabel(c))}</span>`).join('')
         : `<span class="cap-chip cap-chip-none">${escapeHtml(t('caps_none', 'Solo lectura y comentarios'))}</span>`;

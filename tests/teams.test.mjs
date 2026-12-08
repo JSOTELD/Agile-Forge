@@ -12,7 +12,7 @@ const state = async () => (await api('GET', 'index.php/state')).json;
 const inTeam = (s) => s.roles.filter((r) => r.in_team).map((r) => r.id);
 
 test('equipos: el catálogo solo usa roles que existen y todos pueden planificar y aprobar', () => {
-  const known = new Set(['core', 'software', 'videojuegos'].flatMap(packIds));
+  const known = new Set(['core', 'software', 'videojuegos', 'historias'].flatMap(packIds));
   assert.ok(catalog.teams.some((t) => t.id === catalog.default));
   assert.equal(new Set(catalog.teams.map((t) => t.id)).size, catalog.teams.length, 'ids de equipo repetidos');
   for (const team of catalog.teams) {
@@ -23,12 +23,15 @@ test('equipos: el catálogo solo usa roles que existen y todos pueden planificar
   }
 });
 
-test('equipos: cada rol de videojuegos está en el equipo completo y tiene su agente invocable', () => {
+test('equipos: cada rol de videojuegos e historias está en sus equipos y tiene su agente invocable', () => {
+  const rolesOf = (teamId) => catalog.teams.find((t) => t.id === teamId).roles;
   const games = packIds('videojuegos');
-  const full = catalog.teams.find((t) => t.id === 'videojuegos');
+  const stories = packIds('historias');
   assert.equal(games.length, 12);
-  for (const id of games) {
-    assert.ok(full.roles.includes(id), `el equipo videojuegos no incluye ${id}`);
+  assert.equal(stories.length, 12);
+  for (const id of stories) assert.ok(rolesOf('historias').includes(id), `el equipo historias no incluye ${id}`);
+  for (const id of [...games, ...stories]) {
+    assert.ok(rolesOf('videojuegos').includes(id), `el equipo videojuegos no incluye ${id}`);
     const slug = id.replace(/_/g, '-');
     const agent = fs.readFileSync(path.join(PLUGIN, 'agents', `${slug}.md`), 'utf8');
     assert.match(agent, new RegExp(`^name: ${slug}\\s*$`, 'm'));
@@ -76,8 +79,10 @@ test('update_team: cambia solo el proyecto activo y conserva visibles los roles 
   assert.equal((await state()).team.active, originalTeam, 'el otro proyecto no cambia de equipo');
 });
 
-test('equipo de videojuegos: un rol del juego toma una historia', async () => {
-  const t = await newTask({ assigned_to: 'gameplay_programmer' });
-  const c = await action('claim_task', { task_id: t.id, role_key: 'gameplay_programmer' });
-  assert.equal(c.status, 200, c.text.slice(0, 200));
-});
+for (const role of ['gameplay_programmer', 'image_designer']) {
+  test(`equipos: ${role} toma una historia`, async () => {
+    const t = await newTask({ assigned_to: role });
+    const c = await action('claim_task', { task_id: t.id, role_key: role });
+    assert.equal(c.status, 200, c.text.slice(0, 200));
+  });
+}

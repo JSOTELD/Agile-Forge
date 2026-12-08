@@ -35,4 +35,21 @@ Muestra esta tabla tal cual (si `$ARGUMENTS` nombra un agente, solo su fila y su
 | game-ui-programmer | game_ui_programmer | gemini-4-hydrogen | medium | HUD, menús, mando y accesibilidad del juego |
 | game-tester | game_tester | gemini-4-hydrogen | high | Pruebas de juego, regresiones y fallos reproducibles |
 
+**Producción de historias e imagen** (equipo propio y parte del estudio de videojuegos):
+
+| agente | role_key | modelo | esfuerzo | especialidad |
+|---|---|---|---|---|
+| story-producer | story_producer | gemini-4-hydrogen | high | Plan de la historia, entregas, dependencias y coherencia entre áreas |
+| screenwriter | screenwriter | gemini-4-hydrogen | high | Guion de escenas, cinemáticas, cómics y vídeos |
+| worldbuilder | worldbuilder | gemini-3.8-flash | medium | Biblia del mundo: lugares, culturas, reglas y cronología |
+| character-writer | character_writer | gemini-3.8-flash | medium | Fichas, motivaciones, arcos y relaciones de personajes |
+| dialogue-writer | dialogue_writer | gemini-3.8-flash | medium | Diálogos naturales, con subtexto y listos para voz |
+| script-editor | script_editor | gemini-4-hydrogen | high | Continuidad, ritmo, estilo y corrección de textos |
+| image-designer | image_designer | gemini-4-hydrogen | high | Ilustraciones, portadas, iconos, SVG y prompts de imagen |
+| concept-artist | concept_artist | gemini-4-hydrogen | medium | Guía visual de personajes, entornos y objetos |
+| storyboard-artist | storyboard_artist | gemini-4-hydrogen | medium | Planos, encuadres, viñetas y lista de tomas |
+| motion-designer | motion_designer | gemini-4-hydrogen | medium | Animación 2D, títulos, transiciones y montaje |
+| voice-director | voice_director | gemini-3.8-flash | medium | Casting, guion de grabación, narración y subtítulos |
+| localization-specialist | localization_specialist | gemini-4-hydrogen | medium | Traducción, adaptación cultural y glosario |
+
 Añade una línea: para cambiar modelo o esfuerzo, ver la sección "Agentes" del README del plugin (por delegación, variables `CLAUDE_CODE_SUBAGENT_MODEL` / `CLAUDE_CODE_EFFORT_LEVEL`, o editando el frontmatter en un clon local).

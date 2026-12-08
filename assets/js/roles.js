@@ -36,6 +36,18 @@ const SHORT_LABELS = {
     audio_designer: 'Audio',
     game_ui_programmer: 'UI de Juego',
     game_tester: 'Tester de Juego',
+    story_producer: 'Producción',
+    screenwriter: 'Guion',
+    worldbuilder: 'Mundo',
+    character_writer: 'Personajes',
+    dialogue_writer: 'Diálogos',
+    script_editor: 'Edición',
+    image_designer: 'Imagen',
+    concept_artist: 'Concept Art',
+    storyboard_artist: 'Storyboard',
+    motion_designer: 'Animación',
+    voice_director: 'Voces',
+    localization_specialist: 'Localización',
 };
 
 const STATUS_LABELS = {
@@ -113,8 +125,8 @@ export function avatarFor(roleOrId, size = 24) {
     const emoji = roleEmoji(roleOrId);
     const role = typeof roleOrId === 'string' ? roleById(roleOrId) : roleOrId;
     const px = Math.max(12, Math.min(96, parseInt(size, 10) || 24));
-    // El pack de videojuegos no trae imágenes: pedirlas solo generaría errores 404
-    if (!id || !SAFE_ID.test(id) || role?.role_source === 'videojuegos') {
+    // Los packs de videojuegos e historias no traen imágenes: pedirlas solo generaría errores 404
+    if (!id || !SAFE_ID.test(id) || ['videojuegos', 'historias'].includes(role?.role_source)) {
         return `<span class="role-avatar-emoji" aria-hidden="true">${escapeHtml(emoji)}</span>`;
     }
     const isLight = typeof document !== 'undefined' && (

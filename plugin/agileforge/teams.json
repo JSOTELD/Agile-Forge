@@ -29,11 +29,13 @@
       "name": "Estudio de videojuegos",
       "name_en": "Game studio",
       "avatar": "🎮",
-      "description": "Estudio completo: diseño, programación de gameplay, gráficos, IA y red, niveles, narrativa, arte técnico, audio, interfaz y pruebas.",
-      "description_en": "Full studio: design, gameplay, graphics, AI and network programming, levels, narrative, technical art, audio, UI and testing.",
+      "description": "Estudio completo: diseño, programación de gameplay, gráficos, IA y red, niveles, arte técnico, audio y pruebas, más producción de historias e imagen.",
+      "description_en": "Full studio: design, gameplay, graphics, AI and network programming, levels, technical art, audio and testing, plus story and image production.",
       "roles": [
         "director", "project_manager", "creative_director", "game_designer", "game_tech_lead", "gameplay_programmer", "graphics_programmer", "game_ai_programmer", "network_programmer",
-        "level_designer", "narrative_designer", "technical_artist", "audio_designer", "game_ui_programmer", "game_tester", "qa_security_guard", "devops_release", "legal_counsel"
+        "level_designer", "narrative_designer", "technical_artist", "audio_designer", "game_ui_programmer", "game_tester", "qa_security_guard", "devops_release", "legal_counsel",
+        "story_producer", "screenwriter", "worldbuilder", "character_writer", "dialogue_writer", "script_editor",
+        "image_designer", "concept_artist", "storyboard_artist", "motion_designer", "voice_director", "localization_specialist"
       ]
     },
     {
@@ -44,7 +46,19 @@
       "description": "Equipo reducido para prototipos, game jams y juegos pequeños para un jugador.",
       "description_en": "A small team for prototypes, game jams and small single-player games.",
       "roles": [
-        "director", "project_manager", "game_designer", "game_tech_lead", "gameplay_programmer", "level_designer", "technical_artist", "audio_designer", "game_tester", "qa_security_guard"
+        "director", "project_manager", "game_designer", "game_tech_lead", "gameplay_programmer", "level_designer", "image_designer", "technical_artist", "audio_designer", "game_tester", "qa_security_guard"
+      ]
+    },
+    {
+      "id": "historias",
+      "name": "Producción de historias",
+      "name_en": "Story production",
+      "avatar": "📚",
+      "description": "Guion, mundo, personajes, imagen, storyboard, animación, voces y localización para cómics, vídeos, cuentos y cinemáticas.",
+      "description_en": "Script, world, characters, images, storyboard, motion, voice and localization for comics, videos, tales and cutscenes.",
+      "roles": [
+        "director", "project_manager", "creative_director", "story_producer", "screenwriter", "worldbuilder", "character_writer", "dialogue_writer", "script_editor",
+        "image_designer", "concept_artist", "storyboard_artist", "motion_designer", "voice_director", "localization_specialist", "audio_designer", "qa_security_guard", "legal_counsel"
       ]
     }
   ]

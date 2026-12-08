@@ -92,6 +92,23 @@ For a whole session as Director (opus/high, delegates with the Agent tool): `cla
 | game-ui-programmer | game_ui_programmer | gemini-4-hydrogen | medium |
 | game-tester | game_tester | gemini-4-hydrogen | high |
 
+**Story and image production** (pack `historias`; its own team and part of the game studio). These agents write scripts, SVG, briefs and image prompts; they do not generate bitmap images:
+
+| agent | role_key | model | effort |
+|---|---|---|---|
+| story-producer | story_producer | gemini-4-hydrogen | high |
+| screenwriter | screenwriter | gemini-4-hydrogen | high |
+| worldbuilder | worldbuilder | gemini-3.8-flash | medium |
+| character-writer | character_writer | gemini-3.8-flash | medium |
+| dialogue-writer | dialogue_writer | gemini-3.8-flash | medium |
+| script-editor | script_editor | gemini-4-hydrogen | high |
+| image-designer | image_designer | gemini-4-hydrogen | high |
+| concept-artist | concept_artist | gemini-4-hydrogen | medium |
+| storyboard-artist | storyboard_artist | gemini-4-hydrogen | medium |
+| motion-designer | motion_designer | gemini-4-hydrogen | medium |
+| voice-director | voice_director | gemini-3.8-flash | medium |
+| localization-specialist | localization_specialist | gemini-4-hydrogen | medium |
+
 In the core team, only backend, frontend and chief-architect edit files. QA runs verification commands but does not edit. The Tester is not a board role: it only writes tests in the folder its recipe allows (`.agileforge/testing.md`), never touches source code or real data, and does not claim, submit or approve stories. The Graph Curator is not a board role either: it only writes `graphify-out/`, the vault and `.graphifyignore` (see [Knowledge graphs](#knowledge-graphs-graph-curator)). **Governance:** `claim_task` before editing; delivery comes with evidence (`submit_for_review`); nobody approves their own work; only QA (`review_task`) or a human in the web app can move a story to `completada`.
 
 **Changing model or effort:**
