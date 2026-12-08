@@ -345,7 +345,11 @@ test('Etapa 2 D3: pack software, --pack=core|software|all y materialización Ant
 
     const valAll = rolesCli(['validate', `--workspace=${ws}`, '--pack=all']);
     assert.equal(valAll.code, 0, valAll.out);
-    assert.match(valAll.out, /14 archivo\(s\), 0 con errores/);
+    assert.match(valAll.out, /26 archivo\(s\), 0 con errores/);
+
+    const valGames = rolesCli(['validate', `--workspace=${ws}`, '--pack=videojuegos']);
+    assert.equal(valGames.code, 0, valGames.out);
+    assert.match(valGames.out, /12 archivo\(s\), 0 con errores/);
 
     const badPack = rolesCli(['validate', `--workspace=${ws}`, '--pack=invalido']);
     assert.equal(badPack.code, 2);

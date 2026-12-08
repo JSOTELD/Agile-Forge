@@ -2,15 +2,15 @@
 /**
  * AgileForge - registro de roles en archivos (RFC-001, fase 1)
  *
- *   php bin/roles.php list     [--workspace=DIR] [--pack=core|software|all]
- *   php bin/roles.php validate [--workspace=DIR] [--pack=core|software|all]
- *   php bin/roles.php agents   [--workspace=DIR] [--pack=core|software|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]
+ *   php bin/roles.php list     [--workspace=DIR] [--pack=core|software|videojuegos|all]
+ *   php bin/roles.php validate [--workspace=DIR] [--pack=core|software|videojuegos|all]
+ *   php bin/roles.php agents   [--workspace=DIR] [--pack=core|software|videojuegos|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]
  *
  * list      Roles del pack indicado (por defecto core) y del proyecto, con su origen y capacidades.
  * validate  Validación fija (nivel 1): formato, id, capacidades de la lista cerrada, modelo,
  *           herramientas, skills del catálogo y claves de API escritas por error. Sale con 1 si hay errores.
  * agents    Genera subagentes (.claude/agents/<id>.md, .gemini/agents/<id>.md y/o .agents/skills/af-<id>/SKILL.md)
- *           para los roles del proyecto (<workspace>/.agileforge/roles/*.md) y, si se indica --pack=software|all,
+ *           para los roles del proyecto (<workspace>/.agileforge/roles/*.md) y, si se indica --pack=software|videojuegos|all,
  *           para los del pack. Siempre con lista explícita de herramientas: sin "tools" Claude Code daría
  *           TODAS al subagente. Con --pack=core (por defecto), los roles del core ya están en el plugin.
  *
@@ -82,12 +82,12 @@ function skillCatalog(string $root): array
 $ws = workspace($opts, $root);
 $localDir = rtrim($ws, '/\\') . '/.agileforge/roles';
 $packOpt = is_string($opts['pack'] ?? null) ? strtolower(trim($opts['pack'])) : 'core';
-if (!in_array($packOpt, ['core', 'software', 'all'], true)) {
-    err("Pack no válido: {$packOpt} (valores permitidos: core, software, all)");
+if (!in_array($packOpt, [...RoleRegistry::PACKS, 'all'], true)) {
+    err("Pack no válido: {$packOpt} (valores permitidos: " . implode(', ', RoleRegistry::PACKS) . ', all)');
     exit(2);
 }
 
-$packs = $packOpt === 'all' ? ['core', 'software'] : [$packOpt];
+$packs = $packOpt === 'all' ? RoleRegistry::PACKS : [$packOpt];
 $sources = [];
 $packRealDirs = [];
 foreach ($packs as $p) {
@@ -108,7 +108,7 @@ switch ($cmd) {
         $reg = new RoleRegistry($sources);
         out("Proyecto: {$ws}");
         foreach ($reg->all() as $id => $r) {
-            out(sprintf('  %-22s %-8s %s', $id, $r['source'], implode(', ', $r['capabilities']) ?: '(sin capacidades)'));
+            out(sprintf('  %-22s %-11s %s', $id, $r['source'], implode(', ', $r['capabilities']) ?: '(sin capacidades)'));
         }
         foreach ($reg->problems() as $p) {
             out('  ✗ ' . basename($p['file']) . ': ' . implode(' ', $p['errors']));
@@ -170,9 +170,9 @@ switch ($cmd) {
         foreach ($reg->all() as $id => $r) {
             $src = (string)($r['source'] ?? '');
             $isProject = $src === 'project';
-            $isSoftware = $src === 'software' && ($packOpt === 'software' || $packOpt === 'all');
+            $isSpecialist = !$isProject && $src !== 'core'; // solo se cargan los packs pedidos con --pack
             $isCoreMulti = $src === 'core' && $packOpt === 'all' && in_array($targetOpt, ['antigravity', 'gemini', 'all'], true);
-            if (!$isProject && !$isSoftware && !$isCoreMulti) {
+            if (!$isProject && !$isSpecialist && !$isCoreMulti) {
                 continue;
             }
             $found++;
@@ -227,7 +227,7 @@ switch ($cmd) {
         exit(0);
 
     default:
-        err('Uso: php bin/roles.php list|validate|agents [--workspace=DIR] [--pack=core|software|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]');
+        err('Uso: php bin/roles.php list|validate|agents [--workspace=DIR] [--pack=core|software|videojuegos|all] [--prefix=mcp__srv__] [--target=claude|antigravity|gemini|all] [--dry-run] [--force]');
         exit(2);
 }
 

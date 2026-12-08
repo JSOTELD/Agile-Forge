@@ -4,7 +4,7 @@
  */
 
 import { appData, apiFetch, escapeHtml, jsArg, localTime, localClock } from './state.js';
-import { roleById, roleLabel, avatarFor } from './roles.js';
+import { roleById, roleLabel, avatarFor, teamRoles } from './roles.js';
 import { showToast, switchMainTab } from './ui.js';
 import { richText, isPluginMode } from './director.js';
 import { t } from './i18n.js';
@@ -312,16 +312,35 @@ export function toggleMeetingComposer() {
     populateMeetingParticipantsSelector();
 }
 
+// Quién ocupa cada puesto de una reunión tipo cuando el rol habitual no está en el equipo del proyecto
+const MEETING_STAND_INS = {
+    creative_director: ['game_designer'],
+    lead_architect: ['game_tech_lead'],
+    backend_architect: ['gameplay_programmer'],
+    frontend_master: ['game_ui_programmer', 'technical_artist'],
+    legal_counsel: ['director'],
+};
+
+/** Adapta una lista de participantes al equipo activo: sustituye a quien falta y quita repetidos. */
+function participantsForTeam(ids) {
+    const team = new Set(teamRoles().map(r => r.id));
+    const picked = ids.map(id => [id, ...(MEETING_STAND_INS[id] || [])].find(x => team.has(x))).filter(Boolean);
+    return [...new Set(picked)];
+}
+
 export function populateMeetingParticipantsSelector() {
     const container = document.getElementById('meet-participants-selector');
     if (!container) return;
 
-    const roles = appData.roles || [];
+    const roles = teamRoles();
+    const teamKey = `${appData.current_project?.id || ''}:${appData.team?.active || ''}`;
     const prev = new Set(Array.from(container.querySelectorAll('input:checked')).map(i => i.value));
-    const firstRender = container.querySelectorAll('input').length === 0;
+    const firstRender = container.dataset.team !== teamKey;
+    container.dataset.team = teamKey;
+    const defaults = participantsForTeam(['project_manager', 'lead_architect', 'backend_architect']);
     container.innerHTML = roles.map(r => `
         <label class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-900 border border-slate-800 cursor-pointer text-xs select-none hover:border-slate-700" title="${escapeHtml(r.engine?.ready ? 'Responde con ' + r.engine.label : (isPluginMode() ? t('plugin_engine_hint') : 'Sin motor de IA'))}">
-            <input type="checkbox" value="${escapeHtml(r.id)}" ${(firstRender ? ['project_manager', 'lead_architect', 'backend_architect'].includes(r.id) : prev.has(r.id)) ? 'checked' : ''} class="rounded border-slate-700 text-indigo-600 focus:ring-0">
+            <input type="checkbox" value="${escapeHtml(r.id)}" ${(firstRender ? defaults.includes(r.id) : prev.has(r.id)) ? 'checked' : ''} class="rounded border-slate-700 text-indigo-600 focus:ring-0">
             ${avatarFor(r, 24)}
             <span class="font-medium text-slate-200" title="${escapeHtml(r.id)}">${escapeHtml(roleLabel(r))}</span>
         </label>
@@ -355,8 +374,13 @@ export async function launchPresetMeeting(presetKey) {
     const p = presets[presetKey];
     if (!p) return;
 
-    showToast('Convocando reunión', `${p.participants.length} agentes intervendrán por turnos`, 'magic', 2500);
-    await runMeetingLive(p.meeting_type, p.topic, p.participants);
+    const participants = participantsForTeam(p.participants);
+    if (participants.length < 2) {
+        showToast('Atención', 'El equipo del proyecto no tiene al menos 2 agentes para esta reunión', 'warning');
+        return;
+    }
+    showToast('Convocando reunión', `${participants.length} agentes intervendrán por turnos`, 'magic', 2500);
+    await runMeetingLive(p.meeting_type, p.topic, participants);
 }
 
 export async function submitCustomMeeting() {

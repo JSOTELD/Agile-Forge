@@ -8,7 +8,7 @@
 import { appData, apiFetch, escapeHtml, jsArg, localTime } from './state.js';
 import { showToast, switchMainTab } from './ui.js';
 import { getLanguage, t as tr } from './i18n.js';
-import { roleLabel, statusLabel, normalizePriority } from './roles.js';
+import { roleLabel, statusLabel, normalizePriority, teamRoles } from './roles.js';
 
 async function post(action, extra = {}) {
     const res = await apiFetch('api/tasks.php', {
@@ -155,7 +155,7 @@ export function openTaskDetail(taskId) {
 
     const roleSel = document.getElementById('detail-task-role');
     if (roleSel) {
-        roleSel.innerHTML = (appData.roles || []).map(r => `<option value="${escapeHtml(r.id)}" ${r.id === t.assigned_to ? 'selected' : ''}>${escapeHtml(r.avatar)} ${escapeHtml(r.name)}</option>`).join('');
+        roleSel.innerHTML = teamRoles(t.assigned_to).map(r => `<option value="${escapeHtml(r.id)}" ${r.id === t.assigned_to ? 'selected' : ''}>${escapeHtml(r.avatar)} ${escapeHtml(r.name)}</option>`).join('');
     }
     const prio = document.getElementById('detail-task-priority');
     if (prio) prio.value = normalizePriority(t.priority);
@@ -448,6 +448,87 @@ export function renderJurisdictionBadge() {
 }
 
 // -------------------------------------------------------------
+// Equipo de trabajo predefinido (por proyecto)
+// -------------------------------------------------------------
+let savingTeam = false;
+const teamText = (team, field) => (getLanguage() === 'en' && team[`${field}_en`]) || team[field] || '';
+
+export function renderTeamBadge() {
+    const { active, catalog = [] } = appData.team || {};
+    const team = catalog.find(x => x.id === active);
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const size = team ? team.roles.length : teamRoles().length;
+    set('team-avatar', team?.avatar || '👥');
+    set('team-name', team ? teamText(team, 'name') : tr('team_all', 'Todos los agentes'));
+    set('team-size', `${size} ${tr('team_agents', 'agentes')}`);
+    set('role-count', `${teamRoles().length} ${tr('team_agents', 'agentes')}`);
+    if (!document.getElementById('team-modal')?.classList.contains('hidden')) renderTeamOptions();
+}
+
+function renderTeamOptions() {
+    const box = document.getElementById('team-options');
+    const save = document.getElementById('team-save-btn');
+    if (!box) return;
+    const { active, catalog = [] } = appData.team || {};
+    if (save) save.disabled = savingTeam || catalog.length === 0;
+    if (catalog.length === 0) {
+        box.innerHTML = `<div role="alert" class="space-y-3 text-xs text-slate-300">
+            <p>${escapeHtml(tr('team_empty'))}</p>
+            <button type="button" id="team-retry-btn" class="team-btn">${escapeHtml(tr('team_retry', 'Reintentar'))}</button>
+        </div>`;
+        document.getElementById('team-retry-btn')?.addEventListener('click', () => window.fetchTeamData?.());
+        return;
+    }
+    // El tablero se refresca solo: no perder la opción que el usuario ya marcó
+    const picked = box.querySelector('input:checked')?.value || active;
+    box.innerHTML = catalog.map(team => `
+        <label class="team-option">
+            <input type="radio" name="team-option" value="${escapeHtml(team.id)}" ${team.id === picked ? 'checked' : ''}>
+            <span class="team-option-icon" aria-hidden="true">${escapeHtml(team.avatar)}</span>
+            <span class="team-option-body">
+                <span class="team-option-head">
+                    <strong>${escapeHtml(teamText(team, 'name'))}</strong>
+                    <span class="hdr-chip">${team.roles.length} ${escapeHtml(tr('team_agents', 'agentes'))}</span>
+                    ${team.id === active ? `<span class="hdr-chip">✓ ${escapeHtml(tr('team_active', 'Activo'))}</span>` : ''}
+                </span>
+                <span class="team-option-desc">${escapeHtml(teamText(team, 'description'))}</span>
+                <span class="team-option-roles">${team.roles.map(id => escapeHtml(roleLabel(id))).join(' · ')}</span>
+            </span>
+        </label>`).join('');
+}
+
+export function openTeamModal() {
+    const box = document.getElementById('team-options');
+    if (box) box.textContent = '';
+    renderTeamOptions();
+    show('team-modal');
+    setTimeout(() => box?.querySelector('input:checked')?.focus(), 30);
+}
+export function closeTeamModal() { hide('team-modal'); }
+
+export async function saveTeam() {
+    const teamId = document.querySelector('#team-options input:checked')?.value;
+    if (!teamId || savingTeam) return;
+    const btn = document.getElementById('team-save-btn');
+    savingTeam = true;
+    if (btn) { btn.disabled = true; btn.textContent = tr('team_saving', 'Guardando…'); }
+    try {
+        const data = await post('update_team', { team_id: teamId, project_id: appData.current_project?.id || '', client: 'web' });
+        if (!data.success) throw new Error(data.error || '');
+        closeTeamModal();
+        if (window.fetchTeamData) await window.fetchTeamData();
+        const team = (appData.team?.catalog || []).find(x => x.id === teamId);
+        showToast(tr('team_saved', 'Equipo actualizado'), team ? `${team.avatar} ${teamText(team, 'name')} · ${team.roles.length} ${tr('team_agents', 'agentes')}` : teamId, 'success');
+    } catch (err) {
+        console.error('Error al cambiar el equipo de trabajo:', err);
+        showToast(tr('team_error', 'No se pudo cambiar el equipo'), err.message || '', 'error');
+    } finally {
+        savingTeam = false;
+        if (btn) { btn.disabled = false; btn.textContent = tr('team_save', 'Usar este equipo'); }
+    }
+}
+
+// -------------------------------------------------------------
 // Motor IA: proveedor/modelo global y claves de API
 // -------------------------------------------------------------
 function providers() { return appData.ai_engine?.available_providers || []; }
@@ -607,5 +688,6 @@ Object.assign(window, {
     openChangeWorkspaceModal, closeChangeWorkspaceModal, saveWorkspaceChange,
     openJurisdictionModal, closeJurisdictionModal, handleCountryPresetChange, autoDetectCountry,
     addCustomRegulation, quickAddRegulation, saveJurisdictionSettings,
+    openTeamModal, closeTeamModal, saveTeam, renderTeamBadge,
     handleProviderChange, openAiEngineModal, renderApiKeys, saveApiKey, saveAnthropicWorkspace, removeApiKey, testApiProvider
 });

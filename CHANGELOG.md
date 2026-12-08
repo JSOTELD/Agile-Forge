@@ -10,6 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Español
+
+#### Añadido
+- **Equipo de videojuegos:** 12 roles nuevos en el pack `videojuegos` (diseño, liderazgo técnico, gameplay, gráficos, IA, red, niveles, narrativa, arte técnico, audio, UI y pruebas), cada uno con su agente invocable en el plugin.
+- **Equipos de trabajo predefinidos:** catálogo `plugin/agileforge/teams.json` (`software`, `esencial`, `videojuegos`, `videojuegos_indie`) y selector por proyecto en Opciones → Equipo de trabajo. Los roles con historias en el proyecto siguen visibles.
+- **API `update_team`** (solo panel web) y `bin/roles.php --pack=videojuegos`.
+
+### English
+
+#### Added
+- **Video game team:** 12 new roles in the `videojuegos` pack (design, tech lead, gameplay, graphics, AI, network, levels, narrative, technical art, audio, UI and testing), each with a callable plugin agent.
+- **Ready-made work teams:** `plugin/agileforge/teams.json` catalog (`software`, `esencial`, `videojuegos`, `videojuegos_indie`) and a per-project selector in Settings → Work team. Roles with stories in the project stay visible.
+- **`update_team` API** (web panel only) and `bin/roles.php --pack=videojuegos`.
+
 ---
 
 ## [3.0.1] - 2026-11-29

@@ -121,6 +121,7 @@ import {
     showReviewPrompt,
     populateTaskSkillsSelector,
     renderJurisdictionBadge,
+    renderTeamBadge,
     openChangeWorkspaceModal,
     closeChangeWorkspaceModal,
     saveWorkspaceChange,
@@ -130,12 +131,12 @@ import {
 } from './bindings.js';
 
 import { renderDirectorPanel, isPluginMode } from './director.js';
-import { avatarFor, roleLabel, statusLabel, roleCan, capabilityLabel } from './roles.js';
+import { avatarFor, roleLabel, statusLabel, roleCan, capabilityLabel, teamRoles } from './roles.js';
 
 // RFC-001: chips con lo que el rol puede hacer en el tablero, y de dónde sale su definición
 function renderCapabilities(r) {
     const caps = Array.isArray(r.capabilities) ? r.capabilities : [];
-    const src = { core: t('role_src_core', 'pack core'), software: t('role_src_software', 'pack software'), project: t('role_src_project', 'rol del proyecto'), db: t('role_src_db', 'sin archivo de rol') }[r.role_source] || '';
+    const src = { core: t('role_src_core', 'pack core'), software: t('role_src_software', 'pack software'), videojuegos: t('role_src_videojuegos', 'pack videojuegos'), project: t('role_src_project', 'rol del proyecto'), db: t('role_src_db', 'sin archivo de rol') }[r.role_source] || '';
     const chips = caps.length
         ? caps.map(c => `<span class="cap-chip" title="${escapeHtml(c)}">${escapeHtml(capabilityLabel(c))}</span>`).join('')
         : `<span class="cap-chip cap-chip-none">${escapeHtml(t('caps_none', 'Solo lectura y comentarios'))}</span>`;
@@ -179,6 +180,7 @@ export async function fetchTeamData() {
         renderWorkspace();
         renderProjectSelector();
         renderJurisdictionBadge();
+        renderTeamBadge();
         renderAiEngineBadge();
         renderSprintBanner();
         renderRoles();
@@ -642,15 +644,16 @@ export function renderRoles() {
     const countEl = document.getElementById('role-count');
     if (!container || !appData.roles) return;
 
-    if (countEl) countEl.textContent = `${appData.roles.length} agentes`;
-    if (navCount) navCount.textContent = `${appData.roles.length}`;
+    const roles = teamRoles();
+    if (countEl) countEl.textContent = `${roles.length} ${t('team_agents', 'agentes')}`;
+    if (navCount) navCount.textContent = `${roles.length}`;
 
     const providers = appData.ai_engine?.available_providers || [];
     const execMode = appData.ai_engine?.execution_mode || 'cli';
     const roleRouting = !!appData.ai_engine?.role_routing_enabled;
     const pluginMode = isPluginMode();
 
-    container.innerHTML = appData.roles.map(r => {
+    container.innerHTML = roles.map(r => {
         const assignedSkills = r.assigned_skills || [];
         const isLegal = roleCan(r, 'can_audit_compliance');
         const isUx = r.id === 'frontend_master';
@@ -843,7 +846,7 @@ export async function toggleRoleRoutingImmediate(enabled) {
 }
 
 export function populateRoleSelects() {
-    const roles = appData.roles || [];
+    const roles = teamRoles();
     const fill = (sel, label, fallback) => {
         if (!sel) return;
         const prev = sel.value;

@@ -633,6 +633,30 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         .settings-item { display: flex; align-items: center; gap: .5rem; min-height: 40px; padding: .35rem .6rem; border-radius: .7rem; background: rgba(15, 23, 42, .9); border: 1px solid #1e293b; color: #e2e8f0; font-size: 12px; text-align: left; text-decoration: none; transition: border-color .15s, background .15s; min-width: 0; }
         button.settings-item:hover, a.settings-item:hover { background: #1e293b; border-color: rgba(129, 140, 248, .5); }
         .settings-item-static { cursor: default; }
+
+        /* Selector de equipo de trabajo */
+        .team-option { display: flex; align-items: flex-start; gap: .65rem; min-height: 44px; padding: .75rem; border-radius: .9rem; background: #020617; border: 1px solid #334155; color: #e2e8f0; cursor: pointer; transition: border-color .2s, background .2s; }
+        .team-option:hover { border-color: #818cf8; }
+        .team-option:has(input:checked) { border-color: #818cf8; background: #1e1b4b; }
+        .team-option:focus-within { outline: 2px solid #818cf8; outline-offset: 2px; }
+        .team-option input { width: 18px; height: 18px; margin-top: .15rem; flex: none; accent-color: #6366f1; }
+        .team-option-icon { font-size: 20px; line-height: 1.2; flex: none; }
+        .team-option-body { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+        .team-option-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: 14px; }
+        .team-option-desc { font-size: 12px; line-height: 1.45; color: #cbd5e1; }
+        .team-option-roles { font-size: 12px; line-height: 1.45; color: #94a3b8; }
+        .team-btn { min-height: 44px; padding: .5rem 1rem; border-radius: .75rem; background: #1e293b; border: 1px solid #334155; color: #e2e8f0; font-size: 12px; font-weight: 700; transition: background .2s; }
+        .team-btn:hover { background: #334155; }
+        .team-btn-primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+        .team-btn-primary:hover { background: #4338ca; }
+        .team-btn:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+        .team-btn:disabled { opacity: .55; cursor: not-allowed; }
+        html.theme-light .team-option, html.theme-paper .team-option { background: #f8fafc; border-color: #94a3b8; color: #0f172a; }
+        html.theme-light .team-option:has(input:checked), html.theme-paper .team-option:has(input:checked) { background: #e0e7ff; border-color: #4f46e5; }
+        html.theme-light .team-option-desc, html.theme-paper .team-option-desc { color: #334155; }
+        html.theme-light .team-option-roles, html.theme-paper .team-option-roles { color: #475569; }
+        html.theme-light .team-btn:not(.team-btn-primary), html.theme-paper .team-btn:not(.team-btn-primary) { background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
+        @media (prefers-reduced-motion: reduce) { .team-option, .team-btn { transition: none; } }
         .settings-item-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; flex: 1; }
         .settings-item-lbl { font-size: 8px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; }
 
@@ -1000,6 +1024,14 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                         <p class="settings-menu-title" data-i18n="settings_project">Proyecto</p>
                         <div class="settings-menu-grid">
+                            <button onclick="openTeamModal()" class="settings-item col-span-2">
+                                <span id="team-avatar" class="text-sm" aria-hidden="true">👥</span>
+                                <span class="settings-item-text">
+                                    <span class="settings-item-lbl" data-i18n="team_lbl">Equipo de trabajo:</span>
+                                    <span id="team-name" class="font-bold font-mono text-[11px]">…</span>
+                                </span>
+                                <span id="team-size" class="hdr-chip ml-auto">…</span>
+                            </button>
                             <button onclick="openJurisdictionModal()" class="settings-item col-span-2" title="Configurar país y marco legal">
                                 <span id="jurisdiction-flag" class="text-sm" aria-hidden="true">🇵🇪</span>
                                 <span class="settings-item-text">
@@ -1605,7 +1637,10 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </h3>
                     <p class="text-xs text-slate-400" data-i18n="team_subtitle">Asigna a cada rol su motor de IA (API y modelo, o IA local) y sus skills. El Director General es el jefe máximo del equipo.</p>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button onclick="openTeamModal()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/30 font-bold text-xs flex items-center gap-1.5 transition">
+                        <span aria-hidden="true">👥</span> <span data-i18n="team_change_btn">Cambiar equipo</span>
+                    </button>
                     <button onclick="openAddSkillModal()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-500/30 font-bold text-xs flex items-center gap-1.5 transition">
                         <span>⚡</span> + Nueva Skill Personalizada
                     </button>
@@ -1938,6 +1973,25 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" onclick="closeChangeWorkspaceModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs">Cancelar</button>
                 <button type="button" onclick="saveWorkspaceChange()" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30">Actualizar Workspace</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Equipo de trabajo predefinido del proyecto -->
+    <div id="team-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-xl w-full p-6 space-y-4 shadow-2xl">
+            <div class="flex justify-between items-start gap-3 border-b border-slate-800 pb-3">
+                <div>
+                    <h3 class="font-bold text-base text-white" data-i18n="team_modal_title">Equipo de trabajo</h3>
+                    <p class="text-xs text-slate-400" data-i18n="team_modal_sub">Elige un equipo predefinido para el proyecto activo. Puedes cambiarlo cuando quieras.</p>
+                </div>
+                <button type="button" onclick="closeTeamModal()" class="team-btn" aria-label="Cerrar" data-i18n-aria="team_close">✕</button>
+            </div>
+            <div id="team-options" class="space-y-2" role="radiogroup" aria-label="Equipos disponibles" data-i18n-aria="team_legend"></div>
+            <p class="text-xs text-slate-400" data-i18n="team_modal_note">El equipo decide qué agentes se ofrecen en el tablero, las reuniones y las asignaciones. Las historias ya asignadas conservan su agente.</p>
+            <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                <button type="button" onclick="closeTeamModal()" class="team-btn" data-i18n="team_cancel">Cancelar</button>
+                <button type="button" id="team-save-btn" onclick="saveTeam()" class="team-btn team-btn-primary" data-i18n="team_save">Usar este equipo</button>
             </div>
         </div>
     </div>

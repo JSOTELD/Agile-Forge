@@ -75,7 +75,24 @@ For a whole session as Director (opus/high, delegates with the Agent tool): `cla
 | Tester (v0, experimental) | — | opus | high |
 | graph-curator (v0, experimental) | — | sonnet | medium |
 
-Only backend, frontend and chief-architect edit files. QA runs verification commands but does not edit. The Tester is not a board role: it only writes tests in the folder its recipe allows (`.agileforge/testing.md`), never touches source code or real data, and does not claim, submit or approve stories. The Graph Curator is not a board role either: it only writes `graphify-out/`, the vault and `.graphifyignore` (see [Knowledge graphs](#knowledge-graphs-graph-curator)). **Governance:** `claim_task` before editing; delivery comes with evidence (`submit_for_review`); nobody approves their own work; only QA (`review_task`) or a human in the web app can move a story to `completada`.
+**Video game team** (pack `videojuegos`; pick the project's team in the panel under Settings → Work team):
+
+| agent | role_key | model | effort |
+|---|---|---|---|
+| game-tech-lead | game_tech_lead | gemini-4-argon | high |
+| game-designer | game_designer | gemini-4-hydrogen | high |
+| gameplay-programmer | gameplay_programmer | gemini-4-hydrogen | high |
+| graphics-programmer | graphics_programmer | gemini-4-hydrogen | high |
+| game-ai-programmer | game_ai_programmer | gemini-4-hydrogen | high |
+| network-programmer | network_programmer | gemini-4-hydrogen | high |
+| level-designer | level_designer | gemini-4-hydrogen | medium |
+| narrative-designer | narrative_designer | gemini-3.8-flash | medium |
+| technical-artist | technical_artist | gemini-4-hydrogen | medium |
+| audio-designer | audio_designer | gemini-3.8-flash | medium |
+| game-ui-programmer | game_ui_programmer | gemini-4-hydrogen | medium |
+| game-tester | game_tester | gemini-4-hydrogen | high |
+
+In the core team, only backend, frontend and chief-architect edit files. QA runs verification commands but does not edit. The Tester is not a board role: it only writes tests in the folder its recipe allows (`.agileforge/testing.md`), never touches source code or real data, and does not claim, submit or approve stories. The Graph Curator is not a board role either: it only writes `graphify-out/`, the vault and `.graphifyignore` (see [Knowledge graphs](#knowledge-graphs-graph-curator)). **Governance:** `claim_task` before editing; delivery comes with evidence (`submit_for_review`); nobody approves their own work; only QA (`review_task`) or a human in the web app can move a story to `completada`.
 
 **Changing model or effort:**
 

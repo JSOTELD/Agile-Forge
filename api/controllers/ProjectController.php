@@ -13,6 +13,7 @@ use AgileForge\Bootstrap;
 use AgileForge\Database;
 use AgileForge\Repository;
 use AgileForge\Services\BoardService;
+use AgileForge\Services\TeamCatalog;
 use PDO;
 
 require_once dirname(__DIR__) . '/services/BoardService.php';
@@ -189,7 +190,7 @@ class ProjectController
                 $board = new BoardService($this->repo);
                 $reg = $board->registry();
                 $roles = array_values(array_filter(
-                    $reg->allWith('can_claim_tasks', $board->roleIds()),
+                    $reg->allWith('can_claim_tasks', $board->teamRoleIds(TeamCatalog::defaultId())), // el proyecto nuevo empieza con el equipo por defecto
                     fn($r) => !$reg->has($r, 'can_review_tasks')
                 )) ?: [$board->defaultAssignee()];
 
@@ -220,8 +221,8 @@ class ProjectController
         // Si no hay commits git o la carpeta no es repo git, crear tareas mínimas de arranque
         if (empty($suggestedTasks)) {
             $board = $board ?? new BoardService($this->repo);
-            $roleIds = $board->roleIds();
-            $architect = $board->roleWith('can_record_adr', 'lead_architect');
+            $roleIds = $board->teamRoleIds(TeamCatalog::defaultId());
+            $architect = $board->registry()->firstWith('can_record_adr', $roleIds, 'lead_architect');
             if ($architect === null || !$board->registry()->has($architect, 'can_claim_tasks')) {
                 $architect = $board->defaultAssignee();
             }

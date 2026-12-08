@@ -358,7 +358,7 @@ SQL;
         self::addColumnIfMissing($pdo, 'tasks', 'plan_json', 'TEXT');
         self::backfillSprintEnds($pdo);
         self::repairBoardData($pdo);
-        self::seedSoftwarePackRoles($pdo);
+        self::seedPackRoles($pdo);
 
         self::runDataMigrations($pdo);
     }
@@ -658,17 +658,17 @@ SQL;
         foreach ($skills as $sk) {
             $rs->execute([$sk]);
         }
-        self::seedSoftwarePackRoles($pdo);
+        self::seedPackRoles($pdo);
     }
 
-    /** Siembra los roles especialistas de ingeniería de sistemas (plugin/agileforge/packs/software/*.md) en la tabla roles. */
-    public static function seedSoftwarePackRoles(PDO $pdo): void
+    /** Siembra en la tabla roles los especialistas de los packs distintos de core (plugin/agileforge/packs/<pack>/*.md). */
+    public static function seedPackRoles(PDO $pdo): void
     {
         try {
             require_once __DIR__ . '/services/RoleRegistry.php';
-            $softDir = \AgileForge\Services\RoleRegistry::packDir('software');
-            if (!is_dir($softDir)) {
-                return;
+            $files = [];
+            foreach (array_diff(\AgileForge\Services\RoleRegistry::PACKS, ['core']) as $pack) {
+                array_push($files, ...(glob(\AgileForge\Services\RoleRegistry::packDir($pack) . '/*.md') ?: []));
             }
             $aliasMap = [
                 'argon'    => 'gemini-4-argon',
@@ -684,7 +684,7 @@ SQL;
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
             );
             $insSkill = $pdo->prepare("INSERT OR IGNORE INTO role_skills (role_id, skill_id) VALUES (?, ?)");
-            foreach (glob(rtrim($softDir, '/\\') . '/*.md') ?: [] as $file) {
+            foreach ($files as $file) {
                 [$def] = \AgileForge\Services\RoleRegistry::parseFile($file);
                 $id = trim((string)($def['id'] ?? ''));
                 if ($id === '') {
@@ -715,7 +715,7 @@ SQL;
                 }
             }
         } catch (\Throwable $e) {
-            error_log('AgileForge seedSoftwarePackRoles: ' . $e->getMessage());
+            error_log('AgileForge seedPackRoles: ' . $e->getMessage());
         }
     }
 

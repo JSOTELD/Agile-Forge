@@ -14,6 +14,7 @@ use AgileForge\Bootstrap;
 use AgileForge\Database;
 use AgileForge\Repository;
 use AgileForge\Services\LlmService;
+use AgileForge\Services\TeamCatalog;
 use PDO;
 
 class SettingController
@@ -569,6 +570,31 @@ HTML;
             'enabled'    => $enabled,
             'setting'    => $this->repo->getSetting('human_signoff')
         ]);
+    }
+
+    /** Elige el equipo predefinido de un proyecto (por defecto, el activo). No cambia historias ni permisos. */
+    public function updateTeam(array $input): void
+    {
+        if (($input['client'] ?? '') !== 'web') {
+            Bootstrap::fail('Cambiar el equipo de trabajo requiere acceso desde el panel web (client: "web").', 403);
+        }
+
+        $teamId = is_string($input['team_id'] ?? null) ? trim($input['team_id']) : '';
+        if (!TeamCatalog::exists($teamId)) {
+            $valid = implode(', ', array_column(TeamCatalog::all(), 'id'));
+            Bootstrap::fail("El campo \"team_id\" debe ser uno de los equipos disponibles: {$valid}.", 422);
+        }
+
+        $projectId = is_scalar($input['project_id'] ?? null) ? trim((string)$input['project_id']) : '';
+        try {
+            $projectId = (string)($projectId === '' ? $this->repo->getActiveProject()['id'] : $this->repo->resolveProject($projectId)['id']);
+        } catch (\InvalidArgumentException $e) {
+            Bootstrap::fail("Proyecto no encontrado: '{$projectId}'", 404);
+        }
+
+        $this->repo->setTeamId($projectId, $teamId);
+        Bootstrap::log("Equipo de trabajo del proyecto '{$projectId}' cambiado a '{$teamId}'");
+        Bootstrap::jsonResponse(['success' => true, 'project_id' => $projectId, 'team_id' => $teamId]);
     }
 
     /**

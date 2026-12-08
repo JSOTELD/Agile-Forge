@@ -365,7 +365,7 @@ class DirectorService
 
     public function toolDefinitions(): array
     {
-        $roles = array_values(array_filter($this->board->roleIds(), fn($r) => $r !== self::ROLE_ID));
+        $roles = array_values(array_filter($this->board->teamRoleIds(), fn($r) => $r !== self::ROLE_ID));
         $str = ['type' => 'string'];
 
         return [
@@ -374,7 +374,7 @@ class DirectorService
                 'description' => 'Lista las historias del proyecto activo (id, título, estado, rol, prioridad, puntos). Úsalo antes de decidir cambios.',
                 'input_schema' => ['type' => 'object', 'properties' => [
                     'estado' => ['type' => 'string', 'enum' => BoardService::STATUSES],
-                    'rol'    => ['type' => 'string', 'enum' => $roles],
+                    'rol'    => ['type' => 'string', 'enum' => $this->board->roleIds()], // también historias de otro equipo
                 ]],
             ],
             [
@@ -612,8 +612,9 @@ class DirectorService
         $openLines = array_map(fn($t) => "  {$t['id']} [{$t['status']}|{$t['priority']}|{$t['story_points']}pts] {$t['title']} → {$t['assigned_to']}", array_slice($open, 0, $compact ? 12 : 25));
 
         $team = [];
+        $teamIds = $this->board->teamRoleIds();
         foreach (Database::getPdo()->query("SELECT * FROM roles ORDER BY id")->fetchAll() as $r) {
-            if ($r['id'] === self::ROLE_ID) {
+            if ($r['id'] === self::ROLE_ID || !in_array($r['id'], $teamIds, true)) {
                 continue;
             }
             $eng = $this->engines->resolveForRole($r);

@@ -12,6 +12,7 @@ namespace AgileForge;
 require_once __DIR__ . '/services/LlmService.php';
 require_once __DIR__ . '/services/EngineService.php';
 require_once __DIR__ . '/services/RoleRegistry.php';
+require_once __DIR__ . '/services/TeamCatalog.php';
 
 use AgileForge\Services\EngineService;
 use AgileForge\Services\LlmService;
@@ -207,6 +208,14 @@ class Repository
             }
         }
 
+        // Equipo elegido para el proyecto; quien ya tiene historias sigue visible aunque no sea del equipo
+        $teamId = $this->getTeamId($activeProjectId);
+        $visible = array_merge(\AgileForge\Services\TeamCatalog::members($teamId, array_column($roles, 'id'), $registry), array_column($tasks, 'assigned_to'));
+        foreach ($roles as &$r) {
+            $r['in_team'] = in_array($r['id'], $visible, true);
+        }
+        unset($r);
+
         // Meetings del proyecto activo
         $meetingsStmt = $this->db->prepare("SELECT * FROM meetings WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 30");
         $meetingsStmt->execute([$activeProjectId]);
@@ -294,6 +303,7 @@ class Repository
             'available_skills_pool' => $skillsPool,
             'skills_catalog'        => $skillsCatalog,
             'roles'                 => $roles,
+            'team'                  => ['active' => $teamId, 'catalog' => \AgileForge\Services\TeamCatalog::all()],
             'role_registry'         => ['capabilities' => \AgileForge\Services\RoleRegistry::CAPABILITIES, 'problems' => $roleProblems],
             'tasks'                 => $tasks,
             'chat_messages'         => $chatMessages,
@@ -390,6 +400,23 @@ class Repository
             $setting['projects'][$projectId] = $enabled;
         }
         $this->setSetting('human_signoff', $setting);
+    }
+
+    /** Equipo predefinido del proyecto; sin elección, o si el elegido ya no existe, el equipo por defecto. */
+    public function getTeamId(string $projectId): string
+    {
+        $setting = $this->getSetting('active_team', null);
+        $id = is_array($setting) ? (string)($setting['projects'][$projectId] ?? '') : '';
+        return \AgileForge\Services\TeamCatalog::exists($id) ? $id : \AgileForge\Services\TeamCatalog::defaultId();
+    }
+
+    public function setTeamId(string $projectId, string $teamId): void
+    {
+        $setting = $this->getSetting('active_team', null);
+        $setting = is_array($setting) ? $setting : [];
+        $setting['projects'] = (array)($setting['projects'] ?? []);
+        $setting['projects'][$projectId] = $teamId;
+        $this->setSetting('active_team', $setting);
     }
 
     public function getLastSubmissionEvent(string $taskId): ?array

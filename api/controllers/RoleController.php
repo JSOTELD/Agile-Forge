@@ -17,6 +17,7 @@ use PDO;
 
 require_once dirname(__DIR__) . '/services/EngineService.php';
 require_once dirname(__DIR__) . '/services/RoleRegistry.php';
+require_once dirname(__DIR__) . '/services/BoardService.php';
 
 class RoleController
 {
@@ -32,9 +33,11 @@ class RoleController
         $pdo = Database::getPdo();
         $stmt = $pdo->query("SELECT * FROM roles ORDER BY id ASC");
         $reg = \AgileForge\Services\RoleRegistry::forProject($this->repo->getActiveProject() ?: null);
+        $team = (new \AgileForge\Services\BoardService($this->repo))->teamRoleIds();
         $roles = [];
         while ($row = $stmt->fetch()) {
             $row['assigned_skills'] = json_decode($row['assigned_skills_json'] ?? '[]', true);
+            $row['in_team'] = in_array($row['id'], $team, true);
             $row['capabilities'] = $reg->capabilities((string)$row['id']);
             $roles[] = $row;
         }

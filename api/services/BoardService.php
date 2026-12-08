@@ -16,6 +16,7 @@ use PDO;
 use RuntimeException;
 
 require_once __DIR__ . '/RoleRegistry.php';
+require_once __DIR__ . '/TeamCatalog.php';
 
 class BoardService
 {
@@ -92,16 +93,26 @@ class BoardService
         return $this->pdo->query("SELECT id FROM roles ORDER BY id")->fetchAll(PDO::FETCH_COLUMN) ?: [];
     }
 
+    /** Roles del equipo elegido (por defecto, el del proyecto activo): a quién se ofrece asignar o convocar. */
+    public function teamRoleIds(?string $teamId = null): array
+    {
+        return TeamCatalog::members($teamId ?? $this->repo->getTeamId($this->activeProjectId()), $this->roleIds(), $this->registry());
+    }
+
     /** Registro de roles del proyecto activo (RFC-001). */
     public function registry(): RoleRegistry
     {
         return RoleRegistry::forProject($this->repo->getActiveProject() ?: null);
     }
 
-    /** Rol del tablero con la capacidad; $preferred gana si la tiene. */
+    /** Rol con la capacidad, primero en el equipo activo; $preferred gana si la tiene y quien orquesta va al final. */
     public function roleWith(string $capability, ?string $preferred = null): ?string
     {
-        return $this->registry()->firstWith($capability, $this->roleIds(), $preferred);
+        $reg = $this->registry();
+        $team = $this->teamRoleIds();
+        $orchestrators = $reg->allWith('can_orchestrate', $team);
+        return $reg->firstWith($capability, [...array_diff($team, $orchestrators), ...$orchestrators], $preferred)
+            ?? $reg->firstWith($capability, $this->roleIds(), $preferred);
     }
 
     /** A quién va una historia sin asignar: quien facilita el sprint; si no hay, el primero que puede tomarla. */

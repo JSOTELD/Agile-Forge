@@ -24,6 +24,18 @@ const SHORT_LABELS = {
     mcp_integrator: 'Integrador MCP',
     a11y_ux_auditor: 'Auditor A11y/UX',
     tester: 'Tester',
+    game_designer: 'Diseño de Juego',
+    game_tech_lead: 'Líder Técnico',
+    gameplay_programmer: 'Gameplay',
+    graphics_programmer: 'Gráficos',
+    game_ai_programmer: 'IA de Juego',
+    network_programmer: 'Red',
+    level_designer: 'Niveles',
+    narrative_designer: 'Narrativa',
+    technical_artist: 'Arte Técnico',
+    audio_designer: 'Audio',
+    game_ui_programmer: 'UI de Juego',
+    game_tester: 'Tester de Juego',
 };
 
 const STATUS_LABELS = {
@@ -68,6 +80,14 @@ export function roleById(roleId) {
     return (appData.roles || []).find(r => r.id === roleId) || null;
 }
 
+/**
+ * Roles del equipo de trabajo del proyecto: los que se ofrecen en selectores y en la vista de equipo.
+ * appData.roles sigue completo para poder mostrar el historial. keepId conserva un rol ya asignado.
+ */
+export function teamRoles(keepId = null) {
+    return (appData.roles || []).filter(r => r.in_team !== false || r.id === keepId);
+}
+
 /** Nombre corto y legible de un rol. Acepta el id o el objeto del rol. */
 export function roleLabel(roleOrId) {
     const id = typeof roleOrId === 'string' ? roleOrId : roleOrId?.id;
@@ -91,8 +111,10 @@ export function roleEmoji(roleOrId) {
 export function avatarFor(roleOrId, size = 24) {
     const id = typeof roleOrId === 'string' ? roleOrId : roleOrId?.id;
     const emoji = roleEmoji(roleOrId);
+    const role = typeof roleOrId === 'string' ? roleById(roleOrId) : roleOrId;
     const px = Math.max(12, Math.min(96, parseInt(size, 10) || 24));
-    if (!id || !SAFE_ID.test(id)) {
+    // El pack de videojuegos no trae imágenes: pedirlas solo generaría errores 404
+    if (!id || !SAFE_ID.test(id) || role?.role_source === 'videojuegos') {
         return `<span class="role-avatar-emoji" aria-hidden="true">${escapeHtml(emoji)}</span>`;
     }
     const isLight = typeof document !== 'undefined' && (

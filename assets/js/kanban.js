@@ -6,23 +6,24 @@
 import { appData, apiFetch, escapeHtml, jsArg, localTime } from './state.js';
 import { showToast } from './ui.js';
 import { t as tr } from './i18n.js';
-import { roleLabel, avatarFor, statusLabel, priorityLabel, normalizePriority, roleCan } from './roles.js';
+import { roleLabel, avatarFor, statusLabel, priorityLabel, normalizePriority, roleCan, teamRoles } from './roles.js';
 
 const STATUS_ORDER = ['backlog', 'en_progreso', 'revision', 'completada'];
 
 export function renderKanban() {
     const tasks = appData.tasks || [];
-    const roles = appData.roles || [];
+    const roles = teamRoles();
 
     const query = (document.getElementById('kanban-search')?.value || '').toLowerCase().trim();
-    const roleFilter = document.getElementById('kanban-filter-role')?.value || 'all';
     const prioFilter = document.getElementById('kanban-filter-priority')?.value || 'all';
     const skillFilter = document.getElementById('kanban-filter-skill')?.value || 'all';
 
     // Poblar selector de roles en el filtro (sincrónico, sin carreras de setTimeout)
     const roleSel = document.getElementById('kanban-filter-role');
-    if (roleSel && roleSel.options.length !== roles.length + 1) {
+    const roleKey = roles.map(r => r.id).join(',');
+    if (roleSel && roleSel.dataset.roles !== roleKey) {
         const keep = roleSel.value;
+        roleSel.dataset.roles = roleKey;
         roleSel.length = 1;
         roles.forEach(r => {
             const opt = document.createElement('option');
@@ -33,6 +34,8 @@ export function renderKanban() {
         });
         roleSel.value = [...roleSel.options].some(o => o.value === keep) ? keep : 'all';
     }
+    // Se lee después de poblar: al cambiar de equipo, el rol filtrado puede haber dejado de existir
+    const roleFilter = roleSel?.value || 'all';
 
     // Poblar selector de skills en el filtro (refresca cuando el catálogo o proyecto cambia)
     const skillSel = document.getElementById('kanban-filter-skill');

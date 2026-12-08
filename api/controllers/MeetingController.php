@@ -592,7 +592,7 @@ class MeetingController
             $resolution = 'Sin resolución: configura una clave de API en Motor IA o activa la IA local y vuelve a convocarla.';
         } else {
             // Los acuerdos solo se asignan a roles que pueden tomar historias
-            $roles = $this->board->registry()->allWith('can_claim_tasks', $this->board->roleIds()) ?: [$this->board->defaultAssignee()];
+            $roles = $this->board->registry()->allWith('can_claim_tasks', $this->board->teamRoleIds()) ?: [$this->board->defaultAssignee()];
             $discussion = "TEMA: {$meeting['topic']}\n\n";
             foreach ($valid as $t) {
                 $discussion .= "— {$t['name']} ({$t['role_id']}): " . mb_substr((string)$t['statement'], 0, 1500) . "\n\n";
