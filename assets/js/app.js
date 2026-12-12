@@ -1085,8 +1085,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             boardRefreshing = false;
         }
     };
+    // Con el stream en vivo se refresca igualmente cada 60 s: red de seguridad por si algún cambio no genera evento.
+    let boardTicks = 0;
     setInterval(() => {
-        if (!boardLive || boardPending) refreshBoard();
+        boardTicks += 1;
+        if (!boardLive || boardPending || boardTicks % 4 === 0) refreshBoard();
     }, 15000);
     connectBoardStream({
         project: () => appData.current_project?.id || appData.active_project || '',

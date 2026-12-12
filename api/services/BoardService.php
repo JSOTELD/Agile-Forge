@@ -268,39 +268,7 @@ class BoardService
             throw new InvalidArgumentException("El proyecto '{$projectId}' no existe");
         }
 
-        $dependsOn = [];
-        if (isset($in['depends_on'])) {
-            if (!is_array($in['depends_on'])) {
-                throw new InvalidArgumentException('depends_on debe ser una lista de IDs de historia');
-            }
-            foreach ($in['depends_on'] as $dep) {
-                if (!is_string($dep) || trim($dep) === '') {
-                    throw new InvalidArgumentException('depends_on debe contener solo IDs de historia no vacíos');
-                }
-                $d = trim($dep);
-                if (!in_array($d, $dependsOn, true)) {
-                    $dependsOn[] = $d;
-                }
-            }
-        }
-        if ($dependsOn) {
-            // Una dependencia inexistente o de otro proyecto dejaría la historia bloqueada para siempre
-            $ph = implode(',', array_fill(0, count($dependsOn), '?'));
-            $st = $this->pdo->prepare("SELECT id, project_id FROM tasks WHERE id IN ({$ph})");
-            $st->execute($dependsOn);
-            $found = [];
-            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                $found[(string)$r['id']] = (string)$r['project_id'];
-            }
-            foreach ($dependsOn as $d) {
-                if (!isset($found[$d])) {
-                    throw new InvalidArgumentException("La dependencia '{$d}' no existe");
-                }
-                if ($found[$d] !== $projectId) {
-                    throw new InvalidArgumentException("La dependencia '{$d}' es del proyecto '{$found[$d]}', no de '{$projectId}'");
-                }
-            }
-        }
+        $dependsOn = isset($in['depends_on']) ? $this->normalizeDependsOn($in['depends_on'], $projectId, null) : [];
         $dependsOnJson = $dependsOn ? json_encode($dependsOn, JSON_UNESCAPED_UNICODE) : null;
         // Complejidad 1-10: la del PRD si viene; si no, estimada de puntos, dependencias y texto
         $complexity = Repository::cleanComplexity($in['complexity'] ?? null)
@@ -433,6 +401,16 @@ class BoardService
                 $changes[$f] = true;
             }
         }
+        $oldDeps = json_decode((string)($task['depends_on_json'] ?? ''), true);
+        $oldDeps = is_array($oldDeps) ? $oldDeps : (is_array($task['depends_on'] ?? null) ? $task['depends_on'] : []);
+        if (array_key_exists('depends_on', $fields) && $fields['depends_on'] !== null) {
+            $newDeps = $this->normalizeDependsOn($fields['depends_on'], (string)($task['project_id'] ?: 'default'), $id);
+            if ($newDeps !== array_values($oldDeps)) {
+                $set[] = 'depends_on_json = ?';
+                $params[] = $newDeps ? json_encode($newDeps, JSON_UNESCAPED_UNICODE) : null;
+                $changes['depends_on'] = $newDeps;
+            }
+        }
         if (isset($fields['status']) && $fields['status'] !== '' && $fields['status'] !== $task['status']) {
             $st = (string)$fields['status'];
             if (!in_array($st, self::STATUSES, true)) {
@@ -468,7 +446,7 @@ class BoardService
         }
 
         $prevStatus = (string)($task['status'] ?? '');
-        Database::transaction(function (PDO $pdo) use ($id, $set, $params, $changes, $client, $actor, &$prevStatus) {
+        Database::transaction(function (PDO $pdo) use ($id, $set, $params, $changes, $client, $actor, $oldDeps, &$prevStatus) {
             $ps = $pdo->prepare("SELECT status FROM tasks WHERE id = ?");
             $ps->execute([$id]);
             $prevStatus = (string)($ps->fetchColumn() ?: $prevStatus);
@@ -484,7 +462,7 @@ class BoardService
                 }
                 // Historia en curso: reasignarla, repriorizarla o empezarla solo lo hace el agente con su lock vigente
                 $inFlight = in_array((string)($now['status'] ?? ''), ['en_progreso', 'revision'], true);
-                $sensitive = isset($changes['assigned_to']) || isset($changes['priority']);
+                $sensitive = isset($changes['assigned_to']) || isset($changes['priority']) || array_key_exists('depends_on', $changes);
                 if ((($inFlight && $sensitive) || ($changes['status'] ?? null) === 'en_progreso')
                     && ($err = Repository::requireLiveLock($now, (string)$actor, Bootstrap::agentId(), $client)) !== null) {
                     throw new InvalidArgumentException($err);
@@ -496,6 +474,16 @@ class BoardService
             $payload = $changes + ['by' => $actor];
             $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, ?, ?)")
                 ->execute([$id, $actor, $client, $type, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+            if (array_key_exists('depends_on', $changes) && ($changes['status'] ?? $prevStatus) === 'backlog') {
+                // Las dependencias cambiaron: avisar si la historia pasa de lista a bloqueada o al revés
+                $before = $this->pendingDependencies($pdo, $oldDeps);
+                $after = $this->pendingDependencies($pdo, $changes['depends_on']);
+                $evType = $before === 0 && $after > 0 ? 'reblocked' : ($before > 0 && $after === 0 ? 'unblocked' : null);
+                if ($evType !== null) {
+                    $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, 'system', ?, ?, ?)")
+                        ->execute([$id, $client, $evType, json_encode(['reason' => 'dependencies_edited', 'depends_on' => $changes['depends_on'], 'pending' => $after], JSON_UNESCAPED_UNICODE)]);
+                }
+            }
             if (isset($changes['status'])) {
                 $this->repo->fireColumnTriggers($pdo, $id, (string)$changes['status'], $actor, $client, $prevStatus);
             }
@@ -504,19 +492,108 @@ class BoardService
         return $this->repo->getTask($id) ?? $task;
     }
 
+    /**
+     * Valida una lista depends_on: IDs no vacíos, sin repetir, existentes y del mismo proyecto.
+     * Con $selfId (edición) rechaza además la autodependencia y cualquier ciclo: una historia que espera
+     * por sí misma, directa o indirectamente, quedaría bloqueada para siempre.
+     */
+    private function normalizeDependsOn($raw, string $projectId, ?string $selfId): array
+    {
+        if (!is_array($raw)) {
+            throw new InvalidArgumentException('depends_on debe ser una lista de IDs de historia');
+        }
+        $dependsOn = [];
+        foreach ($raw as $dep) {
+            if (!is_string($dep) || trim($dep) === '') {
+                throw new InvalidArgumentException('depends_on debe contener solo IDs de historia no vacíos');
+            }
+            $d = trim($dep);
+            if (!in_array($d, $dependsOn, true)) {
+                $dependsOn[] = $d;
+            }
+        }
+        if (count($dependsOn) > 50) {
+            throw new InvalidArgumentException('depends_on admite como mucho 50 historias');
+        }
+        if ($selfId !== null && in_array($selfId, $dependsOn, true)) {
+            throw new InvalidArgumentException("La historia {$selfId} no puede depender de sí misma");
+        }
+        if (!$dependsOn) {
+            return [];
+        }
+        // Una dependencia inexistente o de otro proyecto dejaría la historia bloqueada para siempre
+        $ph = implode(',', array_fill(0, count($dependsOn), '?'));
+        $st = $this->pdo->prepare("SELECT id, project_id FROM tasks WHERE id IN ({$ph})");
+        $st->execute($dependsOn);
+        $found = [];
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $found[(string)$r['id']] = (string)$r['project_id'];
+        }
+        foreach ($dependsOn as $d) {
+            if (!isset($found[$d])) {
+                throw new InvalidArgumentException("La dependencia '{$d}' no existe");
+            }
+            if ($found[$d] !== $projectId) {
+                throw new InvalidArgumentException("La dependencia '{$d}' es del proyecto '{$found[$d]}', no de '{$projectId}'");
+            }
+        }
+        if ($selfId !== null) {
+            // Ciclo: recorrido en profundidad desde las nuevas dependencias; si alguna cadena llega a $selfId, se rechaza
+            $graph = [];
+            $all = $this->pdo->prepare("SELECT id, depends_on_json FROM tasks WHERE project_id = ? AND depends_on_json IS NOT NULL AND depends_on_json <> ''");
+            $all->execute([$projectId]);
+            foreach ($all->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $graph[(string)$r['id']] = json_decode((string)$r['depends_on_json'], true) ?: [];
+            }
+            $graph[$selfId] = $dependsOn;
+            $stack = array_map(static fn($d) => [$d, [$selfId, $d]], $dependsOn);
+            $seen = [];
+            while ($stack) {
+                [$node, $path] = array_pop($stack);
+                if ($node === $selfId) {
+                    throw new InvalidArgumentException('Ciclo de dependencias: ' . implode(' → ', $path));
+                }
+                if (isset($seen[$node])) {
+                    continue;
+                }
+                $seen[$node] = true;
+                foreach ((array)($graph[$node] ?? []) as $next) {
+                    $stack[] = [(string)$next, array_merge($path, [(string)$next])];
+                }
+            }
+        }
+        return $dependsOn;
+    }
+
+    /** Cuántas de estas dependencias siguen sin completar. */
+    private function pendingDependencies(PDO $pdo, array $deps): int
+    {
+        if (!$deps) {
+            return 0;
+        }
+        $ph = implode(',', array_fill(0, count($deps), '?'));
+        $q = $pdo->prepare("SELECT COUNT(*) FROM tasks WHERE id IN ({$ph}) AND status = 'completada'");
+        $q->execute(array_values($deps));
+        return count($deps) - (int)$q->fetchColumn();
+    }
+
     /** Elimina una historia con sus comentarios y eventos (solo desde la web: decisión humana). */
     public function deleteTask(string $id): void
     {
-        if (!$this->repo->getTask($id)) {
+        $task = $this->repo->getTask($id);
+        if (!$task) {
             throw new InvalidArgumentException("La historia {$id} no existe");
         }
-        Database::transaction(function (PDO $pdo) use ($id) {
+        Database::transaction(function (PDO $pdo) use ($id, $task) {
             // Las historias que dependían de ésta no deben quedar bloqueadas por una dependencia que ya no existe
             $this->repo->dropDependency($pdo, $id);
             $pdo->prepare("DELETE FROM comments WHERE task_id = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM task_events WHERE task_id = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM agent_spans WHERE task_id = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM tasks WHERE id = ?")->execute([$id]);
+            // Aviso para los paneles abiertos: el evento lleva su proyecto porque la historia ya no existe
+            $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json, project_id) VALUES (?, NULL, 'web', 'deleted', ?, ?)")
+                ->execute([$id, json_encode(['title' => (string)($task['title'] ?? '')], JSON_UNESCAPED_UNICODE), (string)($task['project_id'] ?? 'default')]);
         });
     }
 

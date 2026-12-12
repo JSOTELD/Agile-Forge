@@ -206,6 +206,7 @@ export class ToolTracer {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.pruneIdle();
     // El raíz va primero en el lote: el visor encuentra al padre antes que a sus hijos.
     // Raíz + hijos nunca pasan de MAX_POST: el panel rechaza el lote entero si se excede.
     const roots = this.rootSpans(MAX_POST - 1).map((span) => ({ span, tries: 0 }));
@@ -232,18 +233,31 @@ export class ToolTracer {
       }
       const retry = batch.filter((p) => p.tries + 1 < MAX_TRIES);
       this.dropped += batch.length - retry.length;
-      // Al reencolar, el raíz se vuelve a marcar sucio para que su fin no se pierda.
+      // Al reencolar, el raíz se vuelve a marcar sucio para que su fin no se pierda; el resto vuelve al frente en su orden.
+      const requeue: Pending[] = [];
       for (const p of retry) {
         const t = p.span.parent_span_id === undefined ? this.findTrace(p.span) : undefined;
         if (t) t.dirty = true;
-        else this.queue.unshift({ span: p.span, tries: p.tries + 1 });
+        else requeue.push({ span: p.span, tries: p.tries + 1 });
       }
+      this.queue.unshift(...requeue);
       if (this.queue.length > MAX_QUEUE) this.dropped += this.queue.splice(MAX_QUEUE).length;
       // Los raíz no se reprograman solos: viajan de nuevo con el siguiente lote de hijos.
       if (!final && this.queue.length) this.schedule(RETRY_MS);
       return;
     }
     if (this.queue.length || this.hasDirtyRoots()) await this.flush(final);
+  }
+
+  /** Olvida los traces inactivos ya enviados: el mapa no crece sin límite en un proceso de larga vida. */
+  private pruneIdle(): void {
+    const ms = this.now();
+    for (const [key, t] of this.traces) if (!t.dirty && ms - t.lastMs > TRACE_IDLE_MS) this.traces.delete(key);
+  }
+
+  /** Número de traces vivos en memoria (diagnóstico y tests). */
+  get liveTraces(): number {
+    return this.traces.size;
   }
 
   /** Trace vivo al que pertenece un span raíz (null si ya rotó: entonces se reintenta como span suelto). */
@@ -288,7 +302,9 @@ export function instrumentTools(server: McpServer, tracer: ToolTracer): McpServe
     if (SKIP.has(name) || typeof handler !== 'function') return original(name, config, handler);
     const wrapped = async (...args: any[]) => {
       const a = args[0];
-      const taskId = a && typeof a === 'object' && typeof a.task_id === 'string' && a.task_id.trim() !== '' ? a.task_id.trim() : null;
+      // Solo ids que pueden ser de una historia (como valida el panel): uno inválido no se traza.
+      const raw = a && typeof a === 'object' && typeof a.task_id === 'string' ? a.task_id.trim() : '';
+      const taskId = raw !== '' && raw.length <= 64 && /^[\w.-]+$/.test(raw) ? raw : null;
       if (!taskId) return handler(...args);
       const start = nowNs();
       // extra del SDK (segundo argumento del handler): id JSON-RPC de la petición y sesión MCP (HTTP).

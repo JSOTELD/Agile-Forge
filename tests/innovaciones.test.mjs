@@ -45,14 +45,14 @@ test('Presupuesto: aviso al 80 %, bloqueo del claim al 100 % y el panel puede su
   assert.equal(set.status, 200, set.text);
   assert.equal(set.json.budget.task.budget_usd, 1);
 
-  assert.equal((await api('POST', 'usage', { client: 'claude-code', model: 'm', task_id: t.id, estimated_cost_usd: 0.85 })).status, 201);
+  assert.equal((await api('POST', 'usage', { client: 'web', model: 'm', task_id: t.id, estimated_cost_usd: 0.85 })).status, 201);
   const warn = await api('POST', `tasks/${t.id}/claim`, A);
   assert.equal(warn.status, 200, warn.text);
   assert.match(String(warn.json.budget_warning || ''), /80|85/);
   await api('POST', `tasks/${t.id}/release`, A);
   await action('update_task_status', { task_id: t.id, status: 'backlog', client: 'web' });
 
-  assert.equal((await api('POST', 'usage', { client: 'claude-code', model: 'm', task_id: t.id, estimated_cost_usd: 0.3 })).status, 201);
+  assert.equal((await api('POST', 'usage', { client: 'web', model: 'm', task_id: t.id, estimated_cost_usd: 0.3 })).status, 201);
   const t2 = (await api('GET', `index.php/tasks/${t.id}`)).json.task;
   assert.equal(t2.budget.state, 'exceeded');
   const blocked = await api('POST', `tasks/${t.id}/claim`, B);
@@ -63,8 +63,13 @@ test('Presupuesto: aviso al 80 %, bloqueo del claim al 100 % y el panel puede su
   assert.equal((await api('POST', `tasks/${t.id}/claim`, B)).status, 200);
 });
 
-test('Presupuesto: un agente no puede ampliarlo ni quitarlo; usage y heartbeat avisan', async () => {
+test('Presupuesto: un agente no puede ampliarlo ni quitarlo; usage avisa y heartbeat no renueva al agotarse', async () => {
   const t = await newTask();
+  const noLock = await api('POST', `tasks/${t.id}/budget`, { ...A, budget_usd: 1 });
+  assert.equal(noLock.status, 403, 'sin tener la historia tomada no toca su presupuesto');
+  assert.equal(noLock.json.reason, 'budget_lock_required');
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  assert.equal((await api('POST', `tasks/${t.id}/budget`, { ...B, budget_usd: 0.01 })).status, 403, 'otro agente no puede apretar uno ajeno');
   assert.equal((await api('POST', `tasks/${t.id}/budget`, { ...A, budget_usd: 1 })).status, 200, 'sin presupuesto previo el agente puede fijar uno');
   const raise = await api('POST', `tasks/${t.id}/budget`, { ...A, budget_usd: 50 });
   assert.equal(raise.status, 403, raise.text);
@@ -72,7 +77,6 @@ test('Presupuesto: un agente no puede ampliarlo ni quitarlo; usage y heartbeat a
   assert.equal((await api('POST', `tasks/${t.id}/budget`, { ...A, budget_usd: 0 })).status, 403, 'quitar el tope también es ampliarlo');
   assert.equal((await api('POST', `tasks/${t.id}/budget`, { ...A, budget_usd: 0.9 })).status, 200, 'apretarlo sí');
 
-  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
   const usage = await api('POST', 'usage', { ...A, model: 'm', task_id: t.id, estimated_cost_usd: 0.8 });
   assert.equal(usage.status, 201, usage.text);
   assert.equal(usage.json.budget_exceeded, false);
@@ -81,10 +85,35 @@ test('Presupuesto: un agente no puede ampliarlo ni quitarlo; usage y heartbeat a
 
   await api('POST', 'usage', { ...A, model: 'm', task_id: t.id, estimated_cost_usd: 0.2 });
   const hb = await api('POST', `tasks/${t.id}/heartbeat`, A);
-  assert.equal(hb.status, 200, hb.text);
-  assert.equal(hb.json.budget_exceeded, true);
-  assert.match(String(hb.json.budget_warning), /humano/);
+  assert.equal(hb.status, 409, hb.text);
+  assert.equal(hb.json.reason, 'budget_exceeded');
+  assert.match(String(hb.json.error), /humano/);
   assert.equal((await api('POST', `tasks/${t.id}/budget`, { client: 'web', budget_usd: 5 })).status, 200, 'el panel sí lo amplía');
+  const hb2 = await api('POST', `tasks/${t.id}/heartbeat`, A);
+  assert.equal(hb2.status, 200, 'con presupuesto ampliado vuelve a renovar');
+});
+
+test('Presupuesto: el servidor calcula el coste con la tabla de precios y cuenta el mayor', async () => {
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  // Declarar 0 con un millón de tokens de salida de Opus no deja el gasto a 0
+  const low = await api('POST', 'usage', { ...A, model: 'claude-opus-5-5', task_id: t.id, input_tokens: 0, output_tokens: 1000000, estimated_cost_usd: 0 });
+  assert.equal(low.status, 201, low.text);
+  assert.equal(low.json.usage.cost_source, 'computed');
+  assert.ok(low.json.usage.estimated_cost_usd > 1, low.text);
+  // Si el declarado es mayor, cuenta el declarado
+  const high = await api('POST', 'usage', { ...A, model: 'claude-haiku-5-5', task_id: t.id, input_tokens: 10, output_tokens: 10, estimated_cost_usd: 2 });
+  assert.equal(high.json.usage.cost_source, 'declared');
+  assert.equal(high.json.usage.estimated_cost_usd, 2);
+  // Modelo desconocido: solo el declarado
+  const unknown = await api('POST', 'usage', { ...A, model: 'modelo-local', task_id: t.id, output_tokens: 1000000, estimated_cost_usd: 0.01 });
+  assert.equal(unknown.json.usage.computed_cost_usd, 0);
+  assert.equal(unknown.json.usage.estimated_cost_usd, 0.01);
+  // Sin lock no se carga gasto a la historia
+  await action('update_task_status', { task_id: t.id, status: 'backlog', client: 'web' });
+  const free = await api('POST', 'usage', { ...A, model: 'm', task_id: t.id, estimated_cost_usd: 0.1 });
+  assert.equal(free.status, 403, free.text);
+  assert.match(free.json.error, /no está tomada/);
 });
 
 test('Presupuesto de sprint: bloquea tomas al agotarse y solo el panel lo amplía', async () => {
@@ -94,7 +123,7 @@ test('Presupuesto de sprint: bloquea tomas al agotarse y solo el panel lo amplí
   try {
     const set = await api('POST', 'sprint/budget', { ...A, budget_usd: Number((spent + 0.01).toFixed(2)) + 0.01 });
     assert.equal(set.status, 200, set.text);
-    await api('POST', 'usage', { ...A, model: 'm', task_id: t.id, estimated_cost_usd: 0.05 });
+    assert.equal((await api('POST', 'usage', { client: 'web', model: 'm', task_id: t.id, estimated_cost_usd: 0.05 })).status, 201);
     const blocked = await api('POST', `tasks/${t.id}/claim`, B);
     assert.equal(blocked.status, 409, blocked.text);
     assert.equal(blocked.json.reason, 'budget_exceeded');
@@ -294,6 +323,112 @@ test('PRD: profundidad real del grafo, proyecto activo, reapertura que rebloquea
   assert.match(s2, /dependency_removed/);
 });
 
+test('PRD: batch_key hace el import idempotente, valida el formato y no se cruza entre proyectos', async () => {
+  const key = 'prd-' + hex(12);
+  const body = { client: 'web', batch_key: key, tasks: [
+    { title: 'Idempotente A', assigned_to: ROLE, story_points: 1 },
+    { title: 'Idempotente B', assigned_to: ROLE, story_points: 2, depends_on: ['#0'] },
+  ] };
+  const first = await api('POST', 'tasks/batch', body);
+  assert.equal(first.status, 201, first.text);
+  assert.equal(first.json.replayed, false);
+  assert.equal(first.json.batch_key, key);
+  // Reintento (respuesta perdida): mismo lote, 200, replayed y ninguna historia nueva
+  const retry = await api('POST', 'tasks/batch', body);
+  assert.equal(retry.status, 200, retry.text);
+  assert.equal(retry.json.replayed, true);
+  assert.deepEqual(retry.json.tasks.map((t) => t.id), first.json.tasks.map((t) => t.id));
+  assert.deepEqual(retry.json.graph.waves, first.json.graph.waves);
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.AGILEFORGE_DB_PATH);
+  const n = db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE title IN ('Idempotente A', 'Idempotente B')").get().n;
+  db.close();
+  assert.equal(Number(n), 2, 'el reintento no debe duplicar historias');
+  // Formato inválido: 422 sin crear nada
+  const bad = await api('POST', 'tasks/batch', { ...body, batch_key: 'con espacios y /' });
+  assert.equal(bad.status, 422, bad.text);
+  // Sin batch_key el comportamiento de siempre: 201 y sin campo replayed
+  const plain = await api('POST', 'tasks/batch', { client: 'web', tasks: [{ title: 'Sin clave', assigned_to: ROLE, story_points: 1 }] });
+  assert.equal(plain.status, 201, plain.text);
+  assert.equal(plain.json.replayed, undefined);
+  // La misma clave en otro proyecto es un choque, no un reintento
+  const projects = (await action('list_projects')).json?.projects || [];
+  const home = (projects.find((p) => Number(p.active) === 1) || {}).id || 'default';
+  const p2 = await action('create_project', { name: 'Batch ajeno ' + Date.now(), path: ROOT, client: 'web' });
+  assert.equal(p2.status, 200, p2.text);
+  assert.equal((await action('switch_project', { project_id: home })).status, 200);
+  const cross = await api('POST', 'tasks/batch', { ...body, project_id: p2.json.project_id });
+  assert.equal(cross.status, 409, cross.text);
+});
+
+test('PRD: depends_on editable valida existencia, rechaza autodependencia y ciclos y avisa del bloqueo', async () => {
+  const r = await api('POST', 'tasks/batch', { client: 'web', tasks: [
+    { title: 'Ciclo raíz', assigned_to: ROLE, story_points: 1 },
+    { title: 'Ciclo medio', assigned_to: ROLE, story_points: 1, depends_on: ['#0'] },
+    { title: 'Ciclo libre', assigned_to: ROLE, story_points: 1 },
+  ] });
+  assert.equal(r.status, 201, r.text);
+  const [c0, c1, free] = r.json.tasks;
+  const edit = (id, deps, extra = {}) => action('update_task', { task_id: id, fields: { depends_on: deps }, client: 'web', ...extra });
+
+  assert.equal((await edit(c0.id, [c0.id])).status, 422, 'autodependencia');
+  const cyc = await edit(c0.id, [c1.id]);
+  assert.equal(cyc.status, 422, cyc.text);
+  assert.match(cyc.json.error, /Ciclo de dependencias/);
+  assert.equal((await edit(free.id, ['NO-EXISTE-XYZ'])).status, 422, 'dependencia inexistente');
+  assert.equal((await edit(free.id, 'no-es-lista')).status, 422, 'tipo inválido');
+
+  // Añadir una dependencia pendiente bloquea la historia libre y lo anuncia; quitarla la desbloquea
+  const before = (await (await fetch(`${BASE}/api/stream?after=0`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}` } })).text());
+  const mark = Math.max(0, ...[...before.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1])));
+  const add = await edit(free.id, [c1.id]);
+  assert.equal(add.status, 200, add.text);
+  assert.deepEqual(add.json.task.depends_on, [c1.id]);
+  assert.equal(add.json.task.blocked_by.length, 1);
+  const cleared = await edit(free.id, []);
+  assert.equal(cleared.status, 200, cleared.text);
+  assert.deepEqual(cleared.json.task.depends_on, []);
+  const s = await (await fetch(`${BASE}/api/stream?after=${mark}`, { headers: { Authorization: `Bearer ${TOKEN}` } })).text();
+  assert.match(s, /reblocked/);
+  assert.match(s, /unblocked/);
+  assert.match(s, /dependencies_edited/);
+
+  // Historia tomada por otro agente: no se le cambian las dependencias por debajo
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const foreign = await action('update_task', { task_id: t.id, fields: { depends_on: [c0.id] }, client: 'gemini-cli', role: 'frontend_master' });
+  assert.notEqual(foreign.status, 200, foreign.text);
+  assert.deepEqual((await api('GET', `index.php/tasks/${t.id}`)).json.task.depends_on, []);
+  await action('update_task_status', { task_id: t.id, status: 'backlog', client: 'web' });
+});
+
+test('Tiempo real: borrar una historia desde el panel llega al stream y la cola QA sigue el orden de entrega', async () => {
+  const before = await (await fetch(`${BASE}/api/stream?after=0`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}` } })).text();
+  const mark = Math.max(0, ...[...before.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1])));
+  const gone = await newTask();
+  const del = await action('delete_task', { task_id: gone.id, client: 'web', confirm: true });
+  assert.equal(del.status, 200, del.text);
+  const s = await (await fetch(`${BASE}/api/stream?after=${mark}`, { headers: { Authorization: `Bearer ${TOKEN}` } })).text();
+  assert.match(s, /"deleted"|deleted/);
+  assert.ok(s.includes(gone.id), 'el evento de borrado debe llevar el id de la historia');
+
+  // Orden por momento de entrega, no por la última edición: editar la primera no la manda al final
+  const first = await newTask();
+  await action('claim_task', { task_id: first.id, role_key: ROLE });
+  await action('submit_for_review', { task_id: first.id, role_key: ROLE, evidence: EVIDENCE });
+  await new Promise((res) => setTimeout(res, 1100));
+  const second = await newTask();
+  await action('claim_task', { task_id: second.id, role_key: ROLE });
+  await action('submit_for_review', { task_id: second.id, role_key: ROLE, evidence: EVIDENCE });
+  // Simula una edición posterior de la primera (comentario, cambio de prioridad...)
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.AGILEFORGE_DB_PATH);
+  db.prepare("UPDATE tasks SET updated_at = datetime('now', '+1 minute') WHERE id = ?").run(first.id);
+  db.close();
+  const q = (await api('GET', 'review-queue?limit=100', undefined, VIEW_TOKEN)).json.queue.map((x) => x.id);
+  assert.ok(q.indexOf(first.id) < q.indexOf(second.id), 'la entregada antes va antes aunque se haya editado después');
+});
+
 test('Tiempo real: stream SSE entrega eventos con id y la cola de QA lista lo que está en revisión', async () => {
   const t = await newTask();
   const before = await fetch(`${BASE}/api/stream?after=0`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}` } });
@@ -439,10 +574,16 @@ test('Trazas OTel: raíz invoke_agent con upsert, spans de otro proyecto descart
   // Reenvío del raíz con el fin alargado: se actualiza, no se duplica
   const again = await api('POST', 'spans', { client: 'claude-code', spans: [rootSpan(now + 7000000n)] });
   assert.equal(again.status, 201, again.text);
-  // task_id obligatorio; historia inexistente se descarta sin error
+  // Sin task_id o con uno imposible: ese span se omite, pero no tumba el resto del lote
   const noTask = { ...child, span_id: hex(16) };
   delete noTask.task_id;
-  assert.equal((await api('POST', 'spans', { client: 'claude-code', spans: [noTask] })).status, 422);
+  const mixed = await api('POST', 'spans', { client: 'claude-code', spans: [noTask, { ...child, span_id: hex(16), task_id: 'x'.repeat(65) }, { ...child, span_id: hex(16), task_id: 'HU 1;drop' }, child] });
+  assert.equal(mixed.status, 201, mixed.text);
+  assert.equal(mixed.json.recorded, 1);
+  assert.equal(mixed.json.skipped, 3);
+  const allBad = await api('POST', 'spans', { client: 'claude-code', spans: [noTask] });
+  assert.equal(allBad.json.recorded, 0);
+  assert.equal(allBad.json.skipped, 1);
   const ghost = await api('POST', 'spans', { client: 'claude-code', spans: [{ ...child, span_id: hex(16), task_id: 'HU-NOPE-999' }] });
   assert.equal(ghost.json.recorded, 0);
   assert.equal(ghost.json.skipped, 1);
@@ -584,6 +725,32 @@ test('ToolTracer: trace nuevo tras 30 min sin llamadas, reintento acotado y gen_
   await tracer.flush();
   const last = posts[posts.length - 1].spans.find((s) => s.task_id === 'HU-2' && s.parent_span_id);
   assert.equal(last.attributes['gen_ai.tool.call.id'], '42');
+
+  // Un task_id que el panel rechazaría no se traza (perdería el lote entero)
+  const before = posts.length;
+  await registered.claim_task({ task_id: 'x'.repeat(65) }, {});
+  await registered.claim_task({ task_id: 'HU 2' }, {});
+  await tracer.flush();
+  assert.equal(posts.length, before, 'ids inválidos no generan spans');
+
+  // Los traces inactivos ya enviados se olvidan: el mapa no crece sin límite
+  assert.ok(tracer.liveTraces >= 1);
+  clock += TRACE_IDLE_MS + 1;
+  await tracer.flush();
+  assert.equal(tracer.liveTraces, 0);
+});
+
+test('ToolTracer: al reintentar tras un fallo, los spans conservan su orden', async () => {
+  const { ToolTracer } = await import(pathToFileURL(path.join(ROOT, 'mcp-server', 'dist', 'tools', 'spans.js')).href);
+  let fail = 1;
+  const posts = [];
+  const client = { cfg: { client: 'claude-code' }, post: async (p, body) => { if (fail > 0) { fail--; throw new Error('503'); } posts.push(body); return {}; } };
+  const tracer = new ToolTracer(client, 'backend_architect');
+  for (const tool of ['a_tool', 'b_tool', 'c_tool']) tracer.record(tool, 'HU-9', String(process.hrtime.bigint()), false);
+  await tracer.flush();
+  await tracer.flush();
+  const names = posts[0].spans.filter((s) => s.parent_span_id).map((s) => s.attributes['gen_ai.tool.name']);
+  assert.deepEqual(names, ['a_tool', 'b_tool', 'c_tool']);
 });
 
 test('ToolTracer: sesiones MCP separadas, jsonrpc.request.id, transporte, tope de 200 por POST y 4xx sin reintento', async () => {
@@ -707,6 +874,18 @@ test('Spec: solo el agente con el lock la edita, reenvío idéntico no versiona,
   assert.equal((await api('POST', 'decisions', { id: code, title: 'Formato CSV', decision: 'RFC 4180', status: 'proposed' })).status, 201);
   const prop = await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1: exportar CSV', tasks: ['csv'], decision_ids: [code] });
   assert.ok(prop.json.drift.issues.some((i) => i.type === 'decision_not_accepted' && i.severity === 'warning'), JSON.stringify(prop.json.drift));
+  // Ajustar la spec reenviando los mismos títulos no borra el avance marcado
+  assert.equal(prop.json.spec.tasks[0].done, true, JSON.stringify(prop.json.spec));
+  const redesign = await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1: exportar CSV', design: 'Streaming por filas', tasks: ['csv', 'tests'], decision_ids: [code] });
+  assert.deepEqual(redesign.json.spec.tasks.map((x) => x.done), [true, false]);
+  const undo = await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1: exportar CSV', design: 'Streaming', tasks: [{ title: 'csv', done: false }, 'tests'], decision_ids: [code] });
+  assert.equal(undo.json.spec.tasks[0].done, false, 'done explícito manda');
+
+  // Historia completada: un agente ya no reescribe su spec (registro auditado)
+  assert.equal((await action('update_task_status', { task_id: t.id, status: 'completada', client: 'web' })).status, 200);
+  const late = await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1: reescrita tras el cierre' });
+  assert.equal(late.status, 409, late.text);
+  assert.equal((await api('POST', `tasks/${t.id}/spec-task`, { ...A, index: 0, done: true })).status, 409);
 });
 
 test('Spec ligada a ADR: ADR derogada o de otro proyecto es deriva y bloquea la entrega salvo reconocimiento', async () => {
@@ -919,6 +1098,84 @@ test('Exportación: comandos del repositorio, escape Markdown, URL pública y es
       assert.deepEqual(mod.writeFiles(out, [{ path: 'nuevo.md', content: 'y' }], true).written, ['nuevo.md']);
       assert.ok(!fs.existsSync(path.join(out, 'nuevo.md')), '--dry-run no escribe');
       assert.throws(() => mod.parseArgs(['--out']), /--out necesita/);
+
+      // AGENTS.md escrito a mano: no se pisa sin --force; el generado (con marca) sí se regenera
+      fs.writeFileSync(path.join(out, 'AGENTS.md'), '# Mío, a mano');
+      const gen = `# Equipo\n> ${mod.MARK}.\n`;
+      const keep = mod.writeFiles(out, [{ path: 'AGENTS.md', content: gen }]);
+      assert.deepEqual(keep.kept, ['AGENTS.md']);
+      assert.equal(fs.readFileSync(path.join(out, 'AGENTS.md'), 'utf8'), '# Mío, a mano');
+      assert.deepEqual(mod.writeFiles(out, [{ path: 'AGENTS.md', content: gen }], { force: true }).written, ['AGENTS.md']);
+      assert.deepEqual(mod.writeFiles(out, [{ path: 'AGENTS.md', content: gen + 'v2' }]).written, ['AGENTS.md'], 'con marca se regenera');
+
+      // Poda: el SKILL.md generado de un rol eliminado se borra; uno escrito a mano se respeta
+      const sk = (n) => path.join(out, '.agents', 'skills', n);
+      fs.mkdirSync(sk('viejo'), { recursive: true });
+      fs.writeFileSync(path.join(sk('viejo'), 'SKILL.md'), `---\nname: viejo\n---\n<!-- ${mod.MARK} -->\n`);
+      fs.mkdirSync(sk('manual'), { recursive: true });
+      fs.writeFileSync(path.join(sk('manual'), 'SKILL.md'), '---\nname: manual\n---\nmía\n');
+      const dry = mod.writeFiles(out, [{ path: '.agents/skills/qa/SKILL.md', content: `<!-- ${mod.MARK} -->` }], { dryRun: true });
+      assert.deepEqual(dry.pruned, ['.agents/skills/viejo/SKILL.md']);
+      assert.ok(fs.existsSync(sk('viejo')), '--dry-run no poda');
+      const pr = mod.writeFiles(out, [{ path: '.agents/skills/qa/SKILL.md', content: `<!-- ${mod.MARK} -->` }]);
+      assert.deepEqual(pr.pruned, ['.agents/skills/viejo/SKILL.md']);
+      assert.ok(!fs.existsSync(sk('viejo')), 'carpeta del rol eliminado borrada');
+      assert.ok(fs.existsSync(path.join(sk('manual'), 'SKILL.md')));
+      assert.ok(fs.existsSync(path.join(sk('qa'), 'SKILL.md')));
+
+      // Enlace simbólico (junction en Windows) que apunta fuera del destino: se rechaza
+      const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'af-export-fuera-'));
+      try {
+        let linked = true;
+        try {
+          fs.symlinkSync(outside, sk('enlace'), 'junction');
+        } catch (e) {
+          if (e.code !== 'EPERM') throw e;
+          linked = false; // el sistema no deja crear enlaces: no hay nada que comprobar
+        }
+        if (linked) {
+          const viaLink = mod.writeFiles(out, [{ path: '.agents/skills/enlace/SKILL.md', content: 'x' }]);
+          assert.deepEqual(viaLink.rejected, ['.agents/skills/enlace/SKILL.md']);
+          assert.deepEqual(fs.readdirSync(outside), [], 'nada escrito fuera');
+        }
+      } finally {
+        if (fs.existsSync(sk('enlace'))) fs.rmdirSync(sk('enlace')); // quita el enlace, no su destino
+        fs.rmSync(outside, { recursive: true, force: true });
+      }
+
+      // main() de extremo a extremo con un panel simulado
+      const files = [{ path: 'AGENTS.md', content: gen }, { path: '.agents/skills/qa/SKILL.md', content: `<!-- ${mod.MARK} -->` }];
+      const run = async (argv, json, env = {}, cwd = out) => {
+        const lines = [];
+        const code = await mod.main(argv, { loadConnection: () => ({}), call: async () => ({ json }), env, cwd, log: (m) => lines.push(m), err: (m) => lines.push(m) });
+        return { code, text: lines.join('\n') };
+      };
+      const projDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-export-proj-'));
+      const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-export-flag-'));
+      try {
+        const byProject = await run([], { files, project_path: projDir }, { INIT_CWD: ROOT }, ROOT);
+        assert.equal(byProject.code, 0, byProject.text);
+        assert.ok(fs.existsSync(path.join(projDir, 'AGENTS.md')), 'sin --out escribe en la ruta del proyecto');
+        const byFlag = await run(['--out', outDir], { files, project_path: projDir });
+        assert.equal(byFlag.code, 0, byFlag.text);
+        assert.ok(fs.existsSync(path.join(outDir, '.agents', 'skills', 'qa', 'SKILL.md')), '--out manda');
+        // Sin ruta de proyecto y lanzado desde la instalación de AgileForge: se niega en vez de pisar su AGENTS.md
+        const before = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+        const self = await run([], { files, project_path: null }, { INIT_CWD: ROOT }, ROOT);
+        assert.equal(self.code, 2, self.text);
+        assert.match(self.text, /instalación de AgileForge/);
+        assert.equal(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8'), before);
+        assert.ok(!fs.existsSync(path.join(ROOT, '.agents', 'skills', 'qa')));
+        // Archivo ajeno en el destino: sale con 3 y lo dice
+        fs.writeFileSync(path.join(outDir, 'AGENTS.md'), '# a mano');
+        const clash = await run(['--out', outDir], { files });
+        assert.equal(clash.code, 3);
+        assert.match(clash.text, /--force/);
+        assert.equal((await run(['--out', path.join(outDir, 'no-existe')], { files })).code, 2);
+      } finally {
+        fs.rmSync(projDir, { recursive: true, force: true });
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
     } finally {
       fs.rmSync(out, { recursive: true, force: true });
     }
@@ -1260,4 +1517,124 @@ test('Vista MCP App: get_task declara _meta.ui.resourceUri y el recurso estátic
   const tool = server._registeredTools.get_task;
   assert.deepEqual(tool._meta, { ui: { resourceUri: CARD_VIEW_URI } });
   assert.ok(server._registeredResources[CARD_VIEW_URI], 'el recurso ui://agileforge/card está registrado');
+});
+
+/** Arnés común de las vistas MCP App: DOM mínimo, host simulado y handshake ya hecho. */
+async function bootView(html, hostCapabilities = {}) {
+  const vm = await import('node:vm');
+  const script = /<script>([\s\S]*)<\/script>/.exec(html)[1];
+  const mk = (tag) => {
+    const n = {
+      tag, children: [], attrs: {}, style: {}, className: '', _text: '', disabled: false, listeners: {},
+      set textContent(v) { this._text = v; this.children = []; },
+      get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); },
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren(...c) { this.children = c; },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      addEventListener(t, fn) { this.listeners[t] = fn; },
+    };
+    return n;
+  };
+  const root = mk('div');
+  const sent = [];
+  let onMessage = null;
+  const parent = { postMessage: (m) => sent.push(m) };
+  const win = { parent, addEventListener: (t, fn) => { if (t === 'message') onMessage = fn; } };
+  vm.runInNewContext(script, { window: win, document: { getElementById: () => root, createElement: mk, documentElement: { scrollHeight: 10 } } });
+  const init = sent.find((m) => m.method === 'ui/initialize');
+  const post = (data) => onMessage({ source: parent, origin: 'https://host.test', data: { jsonrpc: '2.0', ...data } });
+  post({ id: init.id, result: { hostCapabilities } });
+  await new Promise((r) => setTimeout(r, 0));
+  const find = (n, pred) => pred(n) ? n : n.children.map((c) => find(c, pred)).find(Boolean);
+  return { root, sent, post, init, find, tick: () => new Promise((r) => setTimeout(r, 0)) };
+}
+
+test('Vista MCP App: get_overview y get_meeting declaran su vista y los recursos están registrados', async () => {
+  const { McpServer } = await import('../mcp-server/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js');
+  const { registerReadTools } = await import('../mcp-server/dist/tools/read.js');
+  const ui = await import('../mcp-server/dist/ui-app.js');
+  const server = new McpServer({ name: 't', version: '0' });
+  const client = { cfg: { toolsets: null }, get: async () => ({}) };
+  registerReadTools(server, client);
+  ui.registerUiAppResource(server, client);
+  assert.deepEqual(server._registeredTools.get_overview._meta, { ui: { resourceUri: ui.BOARD_VIEW_URI } });
+  assert.deepEqual(server._registeredTools.get_meeting._meta, { ui: { resourceUri: ui.MEETING_VIEW_URI } });
+  for (const uri of [ui.CARD_VIEW_URI, ui.BOARD_VIEW_URI, ui.MEETING_VIEW_URI]) {
+    const r = server._registeredResources[uri];
+    assert.ok(r, `recurso ${uri}`);
+    const out = await r.readCallback(new URL(uri), {});
+    assert.equal(out.contents[0].mimeType, 'text/html;profile=mcp-app');
+    assert.ok(!/<\/script[\s\S]*<\/script/i.test(out.contents[0].text.replace(/<\/script>\s*<\/body>[\s\S]*$/i, '')), 'un solo cierre de script');
+  }
+});
+
+test('Vista MCP App de get_meeting: pinta acta, acuerdos y transcripción como texto plano', async () => {
+  const ui = await import('../mcp-server/dist/ui-app.js');
+  const v = await bootView(ui.renderMeetingViewHtml());
+  assert.ok(v.init.params.appInfo.name === 'agileforge-meeting');
+  v.post({ method: 'ui/notifications/tool-result', params: { structuredContent: { meeting: {
+    id: 'MEET-7', title: '<b>Refinamiento</b>', type: 'refinement', status: 'closed', summary: 'Se partió US-3', resolution: 'Aprobado',
+    action_items: [{ title: 'Escribir ADR', assigned_to: 'architect' }, 'Medir latencia'],
+    turns: [{ name: 'PM', statement: '<script>alert(1)</script>', timestamp: '2026-12-01 10:00' }],
+  } } } });
+  const t = v.root.textContent;
+  assert.ok(t.includes('<b>Refinamiento</b>'), 'título sin interpretar');
+  assert.ok(t.includes('Acuerdos (2)') && t.includes('Escribir ADR') && t.includes('architect') && t.includes('Medir latencia'));
+  assert.ok(t.includes('<script>alert(1)</script>') && t.includes('1 intervenciones') && t.includes('Aprobado'));
+  assert.ok(!v.find(v.root, (n) => n.tag === 'button'), 'sin serverTools no hay botón Actualizar');
+  v.post({ method: 'ui/notifications/tool-result', params: { structuredContent: { foo: 1 } } });
+  assert.match(v.root.textContent, /no trae ninguna reunión/);
+});
+
+test('Vista MCP App de get_overview: sprint, columnas, historias por estado y quién trabaja', async () => {
+  const ui = await import('../mcp-server/dist/ui-app.js');
+  const v = await bootView(ui.renderBoardViewHtml(), { serverTools: {} });
+  v.post({ method: 'ui/notifications/tool-result', params: { structuredContent: {
+    project: { id: 'P1', name: 'Demo' },
+    sprint: { number: 3, name: 'S3', goal: 'Pagos', days_remaining: 4, points_done: 5, points_total: 10, progress_pct: 50 },
+    columns: { backlog: { count: 1, points: 3 }, en_progreso: { count: 1, points: 2 }, revision: { count: 0, points: 0 }, completada: { count: 1, points: 5 } },
+    tasks: [{ id: 'US-1', title: 'Login', status: 'en_progreso', role_name: 'Backend', locked_by: 'backend', locked_agent: 'claude-1' },
+      { id: 'US-2', title: 'Pago', status: 'backlog' }, { id: 'US-3', title: 'Alta', status: 'completada' }],
+    working: [{ role_id: 'backend', name: 'Backend', task_id: 'US-1', task_title: 'Login' }],
+  } } });
+  const t = v.root.textContent;
+  assert.ok(t.includes('Tablero · Demo') && t.includes('Sprint 3') && t.includes('S3 — Pagos') && t.includes('4 días restantes'));
+  assert.ok(t.includes('En progreso (1)') && t.includes('US-1 · Login — Backend') && t.includes('en uso: claude-1'));
+  assert.ok(t.includes('Revisión (0)') && t.includes('Sin historias en esta columna.') && t.includes('Backend: US-1 · Login'));
+  assert.equal(v.find(v.root, (n) => n.attrs.role === 'progressbar').attrs['aria-valuenow'], '50');
+  assert.match(t, /Actualizado a las \d\d:\d\d:\d\d/);
+  const btn = v.find(v.root, (n) => n.tag === 'button');
+  btn.listeners.click();
+  assert.equal(btn.disabled, true, 'se deshabilita mientras carga');
+  const call = v.sent.filter((m) => m.method === 'tools/call').pop();
+  assert.deepEqual(JSON.parse(JSON.stringify(call.params)), { name: 'get_overview', arguments: { project: 'P1' } });
+  v.post({ id: call.id, result: { structuredContent: { project: { id: 'P1', name: 'Demo' }, sprint: null, columns: {}, tasks: [] } } });
+  await v.tick();
+  assert.match(v.root.textContent, /No hay sprint activo/);
+});
+
+test('Vista MCP App de get_task: «Actualizar» vuelve a pedir la historia y avisa si falla', async () => {
+  const ui = await import('../mcp-server/dist/ui-app.js');
+  const v = await bootView(ui.renderCardViewHtml(), { serverTools: {} });
+  v.post({ method: 'ui/notifications/tool-result', params: { structuredContent: { task: { id: 'US-9', title: 'Uno', status: 'backlog' } } } });
+  const traceCall = v.sent.filter((m) => m.method === 'tools/call').pop();
+  v.post({ id: traceCall.id, result: { structuredContent: {} } });
+  await v.tick();
+  let btn = v.find(v.root, (n) => n.tag === 'button');
+  assert.ok(btn && btn.textContent === 'Actualizar');
+  btn.listeners.click();
+  assert.equal(btn.textContent, 'Actualizando…');
+  let call = v.sent.filter((m) => m.method === 'tools/call').pop();
+  assert.deepEqual(JSON.parse(JSON.stringify(call.params)), { name: 'get_task', arguments: { task_id: 'US-9' } });
+  v.post({ id: call.id, result: { isError: true, content: [{ type: 'text', text: 'Error: 500' }] } });
+  await v.tick();
+  assert.equal(btn.disabled, false, 'se reactiva tras el error');
+  assert.match(v.root.textContent, /No se pudo actualizar: Error: 500/);
+  btn.listeners.click();
+  call = v.sent.filter((m) => m.method === 'tools/call').pop();
+  v.post({ id: call.id, result: { structuredContent: { task: { id: 'US-9', title: 'Dos', status: 'revision' } } } });
+  await v.tick();
+  assert.ok(v.root.textContent.includes('US-9 · Dos'), 'pinta la versión nueva');
+  btn = v.find(v.root, (n) => n.tag === 'button');
+  assert.equal(btn.disabled, false);
 });

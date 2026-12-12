@@ -57,7 +57,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     }, (a) => post('tasks/next/claim', { role_key: a.role_key, project: a.project, client: a.client || dflt }));
 
     server.registerTool('heartbeat_task', {
-      description: 'Renueva el lock de una historia en_progreso (TTL 30 min) y extiende sus reservas de archivos activas durante ejecuciones largas.',
+      description: 'Renueva el lock de una historia en_progreso (TTL 30 min) y extiende sus reservas de archivos activas durante ejecuciones largas. Con el presupuesto agotado responde 409 budget_exceeded y no renueva: entrega lo hecho y pide a un humano que lo amplíe.',
       inputSchema: {
         task_id: z.string().max(20000),
         role_key: z.string().max(20000).describe('Rol dueño del lock'),
@@ -113,7 +113,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     }, (a) => post(`tasks/${enc(a.task_id)}/git`, { ...a, client: a.client || dflt }));
 
     server.registerTool('set_task_budget', {
-      description: 'Fija o aprieta el presupuesto de coste (USD) de una historia. Aviso al 80 % y bloqueo de nuevas tomas al 100 %. Un agente solo puede fijarlo donde no hay o bajarlo; ampliarlo o quitarlo (0) lo decide un humano en el panel web (403 budget_raise_forbidden).',
+      description: 'Fija o aprieta el presupuesto de coste (USD) de una historia. Aviso al 80 % y bloqueo de nuevas tomas al 100 %. Solo el agente que tiene tomada la historia (403 budget_lock_required) y solo para fijarlo donde no hay o bajarlo; ampliarlo o quitarlo (0) lo decide un humano en el panel web (403 budget_raise_forbidden).',
       inputSchema: {
         task_id: z.string().max(200),
         budget_usd: z.number().min(0).max(100000).describe('Presupuesto en USD; 0 lo elimina'),
@@ -170,6 +170,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
           complexity: z.number().int().min(1).max(10).optional().describe('Complejidad 1-10; si falta se estima con puntos, dependencias y texto'),
         })).min(1).max(30),
         project_id: z.string().max(200).optional().describe('Proyecto destino; por defecto el activo'),
+        batch_key: z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/).optional().describe('Clave de idempotencia (p. ej. hash del PRD). Si reintentas con la misma clave recibes el lote ya creado (replayed:true) y no se duplican historias'),
         created_by: z.string().max(20000).optional(),
       },
       annotations: WRITE,
@@ -388,7 +389,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     }, (a) => post('sprint/start', a));
 
     server.registerTool('report_usage', {
-      description: 'Registra consumo de tokens y costo estimado de un cliente MCP externo en el sprint del proyecto de la historia. Si la historia va al 80 % o más de su presupuesto (o del sprint) la respuesta trae budget_warning y budget_exceeded: léelos y detente al agotarse.',
+      description: 'Registra consumo de tokens y costo estimado de un cliente MCP externo en el sprint del proyecto de la historia. Con task_id hace falta tener la historia tomada (403 si no). El servidor calcula el coste con su tabla de precios por modelo y cuenta el mayor entre ese y el declarado (cost_source). Si la historia va al 80 % o más de su presupuesto (o del sprint) la respuesta trae budget_warning y budget_exceeded: léelos y detente al agotarse.',
       inputSchema: {
         model: z.string().max(20000).min(1).describe('Modelo usado, ej. claude-sonnet-4-6 o gemini-2.5-pro'),
         provider: z.string().max(20000).default('external').describe('Proveedor, ej. anthropic, google, openai'),

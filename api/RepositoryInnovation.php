@@ -228,6 +228,16 @@ trait RepositoryInnovation
      */
     public function checkLeases(?string $projectId, array $files, ?string $agentId, ?string $taskId): array
     {
+        // Sin proyecto explícito, manda el de la historia: un worktree con agileforge.task no depende del proyecto activo
+        if ($projectId === null && $taskId !== null && trim($taskId) !== '') {
+            $q = Database::getPdo()->prepare("SELECT project_id FROM tasks WHERE id = ?");
+            $q->execute([trim($taskId)]);
+            $fromTask = $q->fetchColumn();
+            $q->closeCursor();
+            if (is_string($fromTask) && $fromTask !== '') {
+                $projectId = $fromTask;
+            }
+        }
         $pid = (string)($this->resolveProject($projectId)['id'] ?? 'default');
         $normalized = [];
         foreach ($files as $f) {
@@ -370,11 +380,18 @@ trait RepositoryInnovation
         return $out;
     }
 
-    /** Una dependencia reabierta: aviso "reblocked" a las historias que esperaban por ella. */
+    /**
+     * Una dependencia reabierta: aviso "reblocked" a las historias en backlog que esperaban por ella.
+     * Las que ya están en curso o en revisión no se tocan: empezaron con la dependencia hecha y
+     * avisarlas solo añadiría ruido; quien reabre ve la lista de dependientes en la respuesta.
+     */
     public function reblockDependents(PDO $pdo, string $reopenedId, string $client = 'system'): array
     {
         $ids = [];
         foreach ($this->dependentsOf($pdo, $reopenedId) as $c) {
+            if ($c['status'] !== 'backlog') {
+                continue;
+            }
             $this->insertEvent($pdo, $c['id'], 'system', $client, 'reblocked', ['by' => $reopenedId, 'depends_on' => $c['deps']]);
             $pdo->prepare("INSERT INTO comments (id, task_id, author_role, author_name, avatar, content) VALUES (?, ?, 'system', 'AgileForge', '🔒', ?)")
                 ->execute(['COM-' . uniqid('', true), $c['id'], "Bloqueada de nuevo: {$reopenedId} se reabrió y vuelve a estar pendiente."]);
@@ -470,7 +487,8 @@ trait RepositoryInnovation
             if ($title === '' || mb_strlen($title) > 300) {
                 return ['success' => false, 'error' => 'Cada subtarea de la spec necesita un título de 1 a 300 caracteres', 'code' => 422];
             }
-            $tasks[] = ['title' => $title, 'done' => is_array($t) && !empty($t['done'])];
+            // done ausente (null): se conserva el avance de la versión anterior para ese mismo título
+            $tasks[] = ['title' => $title, 'done' => is_array($t) && array_key_exists('done', $t) ? !empty($t['done']) : null];
         }
         if (count($tasks) > 50) {
             return ['success' => false, 'error' => 'La spec admite como máximo 50 subtareas', 'code' => 422];
@@ -506,6 +524,18 @@ trait RepositoryInnovation
                 return $denied;
             }
             $prev = json_decode((string)($row['spec_json'] ?? 'null'), true);
+            $prevDone = [];
+            foreach ((is_array($prev) ? (array)($prev['tasks'] ?? []) : []) as $pt) {
+                if (is_array($pt) && isset($pt['title']) && is_string($pt['title'])) {
+                    $prevDone[$pt['title']] = !empty($pt['done']);
+                }
+            }
+            foreach ($tasks as &$tk) {
+                if ($tk['done'] === null) {
+                    $tk['done'] = $prevDone[$tk['title']] ?? false;
+                }
+            }
+            unset($tk);
             $core = self::specCore($req, $design, array_column($tasks, 'title'), $decisionIds);
             $hash = hash('sha256', json_encode($core, JSON_UNESCAPED_UNICODE));
             // Mismo contenido: no se crea versión nueva (reintentos idempotentes, sin ruido en el historial)
@@ -556,7 +586,7 @@ trait RepositoryInnovation
         if ($client === 'web') {
             return null;
         }
-        if (in_array((string)$row['status'], ['revision', 'done'], true)) {
+        if (in_array((string)$row['status'], ['revision', 'completada'], true)) {
             return ['success' => false, 'error' => "La historia está en '{$row['status']}': su spec solo puede cambiarse desde el panel web.", 'code' => 409];
         }
         $lock = (string)($row['locked_agent'] ?? '');
@@ -770,14 +800,19 @@ trait RepositoryInnovation
         $a->execute($params);
         $awaitingSignoff = max(0, (int)$a->fetchColumn() - $total);
 
-        $stmt = $this->db->prepare("SELECT id, title, assigned_to, priority, dod, review_evidence_json, git_meta_json, updated_at FROM tasks
-                                    WHERE {$pending} ORDER BY updated_at ASC, id ASC LIMIT ? OFFSET ?");
+        // La antigüedad cuenta desde la última entrega (submitted_for_review), no desde el último cambio:
+        // un comentario o un heartbeat no deben mandar la historia al final de la cola.
+        $stmt = $this->db->prepare("SELECT id, title, assigned_to, priority, dod, review_evidence_json, git_meta_json, updated_at,
+                                           COALESCE((SELECT MAX(e.created_at) FROM task_events e
+                                                     WHERE e.task_id = tasks.id AND e.event_type = 'submitted_for_review'), updated_at) AS submitted_at
+                                    FROM tasks
+                                    WHERE {$pending} ORDER BY submitted_at ASC, id ASC LIMIT ? OFFSET ?");
         $stmt->execute(array_merge($params, [$limit, $offset]));
         $queue = [];
         foreach ($stmt->fetchAll() as $r) {
             $ev = json_decode((string)($r['review_evidence_json'] ?? 'null'), true) ?: [];
             $git = json_decode((string)($r['git_meta_json'] ?? 'null'), true) ?: [];
-            $ts = self::utcTimestamp($r['updated_at']) ?? time();
+            $ts = self::utcTimestamp($r['submitted_at']) ?? time();
             $queue[] = [
                 'id'              => $r['id'],
                 'title'           => $r['title'],
@@ -790,7 +825,7 @@ trait RepositoryInnovation
                 'pr_draft'        => isset($git['pr_draft']) ? (bool)$git['pr_draft'] : null,
                 'branch'          => $git['branch'] ?? null,
                 'waiting_seconds' => max(0, time() - $ts),
-                'submitted_at'    => self::iso($r['updated_at']),
+                'submitted_at'    => self::iso($r['submitted_at']),
             ];
         }
         $next = $offset + count($queue) < $total ? $offset + count($queue) : null;
@@ -807,10 +842,12 @@ trait RepositoryInnovation
     /** Igual que eventsSince con el id de proyecto ya resuelto: el stream SSE lo llama en bucle sin repetir la consulta. */
     public function eventsSinceForProject(string $pid, int $afterId, int $limit = 100): array
     {
-        [$clause, $params] = $this->projectClause('t.project_id', $pid);
+        // LEFT JOIN: el evento 'deleted' no tiene historia detrás; su proyecto va guardado en el propio evento
+        [$clause, $params] = $this->projectClause('COALESCE(e.project_id, t.project_id)', $pid);
         $limit = max(1, min(500, $limit));
-        $stmt = $this->db->prepare("SELECT e.id, e.task_id, e.role_key, e.client, e.event_type, e.payload_json, e.created_at, t.status, t.title
-                                    FROM task_events e JOIN tasks t ON t.id = e.task_id
+        $stmt = $this->db->prepare("SELECT e.id, e.task_id, e.role_key, e.client, e.event_type, e.payload_json, e.created_at,
+                                           t.status, COALESCE(t.title, json_extract(e.payload_json, '$.title')) AS title
+                                    FROM task_events e LEFT JOIN tasks t ON t.id = e.task_id
                                     WHERE e.id > ? AND {$clause} ORDER BY e.id ASC LIMIT {$limit}");
         $stmt->execute(array_merge([$afterId], $params));
         $out = [];
@@ -852,6 +889,7 @@ trait RepositoryInnovation
             return ['success' => false, 'error' => 'Envía entre 1 y 200 spans', 'code' => 422];
         }
         $rows = [];
+        $invalid = 0;
         foreach ($spans as $i => $sp) {
             if (!is_array($sp)) {
                 return ['success' => false, 'error' => "span[{$i}] no es un objeto", 'code' => 422];
@@ -880,11 +918,16 @@ trait RepositoryInnovation
                 }
                 $attrs[$k] = is_scalar($v) ? (is_string($v) ? mb_substr($v, 0, 500) : $v) : null;
             }
+            // Un task_id que no puede ser de ninguna historia no tumba el lote entero: ese span se cuenta como omitido.
             $taskId = trim((string)($sp['task_id'] ?? ''));
-            if ($taskId === '' || mb_strlen($taskId) > 64) {
-                return ['success' => false, 'error' => "span[{$i}]: task_id es obligatorio (máx. 64)", 'code' => 422];
+            if ($taskId === '' || mb_strlen($taskId) > 64 || !preg_match('/^[\w.-]+$/', $taskId)) {
+                $invalid++;
+                continue;
             }
             $rows[] = [$taskId, $trace, $span, $parent, $name, $roleKey, $agentId, $status, $start, $end, json_encode($attrs, JSON_UNESCAPED_UNICODE)];
+        }
+        if (!$rows) {
+            return ['success' => true, 'recorded' => 0, 'skipped' => $invalid];
         }
         // Proyecto y rol de cada historia citada, en una sola consulta.
         $ids = array_values(array_unique(array_column($rows, 0)));
@@ -905,7 +948,7 @@ trait RepositoryInnovation
             $r[] = $known[$r[0]]['pid'];
             $kept[] = $r;
         }
-        $skipped = count($rows) - count($kept);
+        $skipped = $invalid + count($rows) - count($kept);
         if (!$kept) {
             return ['success' => true, 'recorded' => 0, 'skipped' => $skipped];
         }
@@ -1118,6 +1161,8 @@ trait RepositoryInnovation
             }
             $desc = mb_substr($desc, 0, 1024);
             $skill = "---\nname: {$r['slug']}\ndescription: " . json_encode($desc, JSON_UNESCAPED_UNICODE) . "\n---\n\n"
+                // La marca permite al script de export reconocer (y podar) solo lo que generó él
+                . "<!-- Generado por AgileForge: regenera con `npm run export-agents`. -->\n\n"
                 . "# {$r['name']}\n\n"
                 . ($r['specialty'] !== '' ? "**Especialidad:** {$r['specialty']}\n\n" : '')
                 . "**Capacidades en el tablero:** " . implode(', ', $r['capabilities']) . "\n\n"
@@ -1143,7 +1188,8 @@ trait RepositoryInnovation
             'skills'             => $cardSkills,
         ];
         $files[] = ['path' => '.agents/agileforge-team.json', 'content' => json_encode($card, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n"];
-        return ['project_id' => $project['id'] ?? 'default', 'roles' => count($roles), 'files' => $files, 'skipped' => $skipped];
+        $projectPath = trim((string)($project['path'] ?? ''));
+        return ['project_id' => $project['id'] ?? 'default', 'project_path' => $projectPath !== '' ? $projectPath : null, 'roles' => count($roles), 'files' => $files, 'skipped' => $skipped];
     }
 
     /** Versión de AgileForge según package.json (una sola fuente); '0.0.0' si no se puede leer. */
@@ -1273,8 +1319,17 @@ trait RepositoryInnovation
         $meta['pr_ready'] = true;
         $meta['pr_ready_by'] = $by;
         $meta['pr_ready_url'] = $meta['pr_url']; // el PR exacto que QA dio por bueno
-        // y el commit (si se enlazó): worktree ready se niega si la cabeza del PR ya no es esa
-        $meta['pr_ready_sha'] = isset($meta['commit_sha']) && is_string($meta['commit_sha']) ? $meta['commit_sha'] : null;
+        // y el commit: el que estaba enlazado al entregar a revisión (lo que QA revisó), no el actual.
+        // Sin entrega previa (completada desde el panel) vale el enlazado ahora. worktree ready exige que sea la cabeza del PR.
+        $stmt = $pdo->prepare('SELECT review_evidence_json FROM tasks WHERE id = ?');
+        $stmt->execute([$id]);
+        $ev = json_decode((string)($stmt->fetchColumn() ?: 'null'), true);
+        $stmt->closeCursor();
+        if (is_array($ev) && array_key_exists('reviewed_commit_sha', $ev)) {
+            $meta['pr_ready_sha'] = is_string($ev['reviewed_commit_sha']) ? $ev['reviewed_commit_sha'] : null;
+        } else {
+            $meta['pr_ready_sha'] = isset($meta['commit_sha']) && is_string($meta['commit_sha']) ? $meta['commit_sha'] : null;
+        }
         $meta['pr_ready_at'] = gmdate('Y-m-d\TH:i:s\Z');
         $this->writeGitMeta($pdo, $id, $meta);
         $this->insertEvent($pdo, $id, $by, $client, 'pr_ready', ['pr_url' => $meta['pr_url'], 'commit_sha' => $meta['pr_ready_sha'], 'draft' => !empty($meta['pr_draft'])]);

@@ -97,6 +97,14 @@ trait TaskInnovationEndpoints
     public function setBudget(string $id, array $input, string $client): void
     {
         $this->requireTaskInActiveProject($id, $client);
+        if ($client !== 'web') {
+            // Un agente solo toca el presupuesto de la historia que tiene tomada: si no, podría bloquear la de otro
+            $task = $this->repo->getTask($id);
+            $owner = (string)($task['locked_agent'] ?? '');
+            if ($owner === '' || $owner !== (string)Bootstrap::agentId()) {
+                Bootstrap::fail("Solo el agente que tiene tomada la historia '{$id}' puede fijar su presupuesto; si no, pídelo desde el panel web.", 403, ['reason' => 'budget_lock_required']);
+            }
+        }
         $raw = $input['budget_usd'] ?? null;
         if (!is_int($raw) && !is_float($raw) && !(is_string($raw) && is_numeric($raw))) {
             Bootstrap::fail('budget_usd debe ser un número (0 = sin límite)', 422);

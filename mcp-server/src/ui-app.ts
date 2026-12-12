@@ -133,6 +133,11 @@ const VIEW_CSS = `:root{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;-
   .bar{height:8px;border-radius:999px;background:var(--bd);overflow:hidden}.bar>span{display:block;height:100%;background:var(--ac)}
   table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--bd)}
   .turn{margin-bottom:8px}.who{font-weight:600;color:var(--ac)}.empty{color:var(--mut);font-size:13px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+  .btn{min-height:44px;min-width:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--ac);background:transparent;color:var(--ac);font:inherit;font-weight:600;cursor:pointer;transition:background-color .15s,color .15s}
+  .btn:hover{background:var(--ac);color:var(--bg)}.btn:focus-visible{outline:2px solid var(--ac);outline-offset:2px}.btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.6;cursor:progress;background:transparent;color:var(--ac)}
+  @media(prefers-reduced-motion:reduce){.btn{transition:none}.btn:active{transform:none}}
   pre{white-space:pre-wrap;margin:0;font:inherit}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
 
 function page(title: string, body: string, css: string = VIEW_CSS): string {
@@ -322,25 +327,28 @@ export function registerUiDetailResources(server: McpServer, c: ReadClient): voi
   );
 }
 
-/** URI fijo de la vista de ficha que get_task declara en _meta.ui.resourceUri (spec MCP Apps 2026-01-26). */
+/** URIs fijos de las vistas que declaran las herramientas en _meta.ui.resourceUri (spec MCP Apps 2026-01-26). */
 export const CARD_VIEW_URI = 'ui://agileforge/card';
+export const MEETING_VIEW_URI = 'ui://agileforge/meeting';
+export const BOARD_VIEW_URI = 'ui://agileforge/board-view';
 export const MCP_APP_PROTOCOL = '2026-01-26';
 
 /**
- * Lógica de la vista de ficha dentro del iframe del host. Habla JSON-RPC 2.0 por postMessage:
- * ui/initialize → ui/notifications/initialized, y pinta el structuredContent de cada
- * ui/notifications/tool-result con el mismo cardModel que usa el servidor, construyendo el DOM
- * con textContent (nunca innerHTML). Aplica el tema del host (hostContext) y fija el origen del
- * host con la primera respuesta válida: después descarta mensajes de cualquier otro origen.
+ * Base común de las vistas MCP App dentro del iframe del host. Habla JSON-RPC 2.0 por postMessage:
+ * ui/initialize → ui/notifications/initialized, entrega el structuredContent de cada
+ * ui/notifications/tool-result a h.onResult y construye el DOM con textContent (nunca innerHTML).
+ * Aplica el tema del host (hostContext) y fija el origen del host con la primera respuesta válida:
+ * después descarta mensajes de cualquier otro origen. toolbar() añade «Actualizar» (si el host deja
+ * a la vista llamar herramientas) y la hora de la última carga.
  * Autocontenida: se inyecta con toString(), así que no puede usar nada de fuera de su cuerpo.
  */
-export function cardViewMain(win: any, doc: any, parseDodFn: (d: unknown) => Array<{ text: string; done: boolean }>, cardModelFn: (task: any, trace: any, p: any) => any, protocolVersion: string): void {
+export function viewKit(win: any, doc: any, protocolVersion: string, appName: string, h: { loading: string; cancelled: string; failed: string; onResult: (sc: any) => void }): any {
   const root = doc.getElementById('app');
   const htmlEl = doc.documentElement;
   let nextId = 1;
   let hostOrigin: string | null = null;
   let hostCaps: any = {};
-  let current: { task: any; trace: any } | null = null;
+  let loadedAt: Date | null = null;
   const pending: Record<number, { res: (v: any) => void; rej: (e: Error) => void }> = {};
   // Un iframe con sandbox tiene origen opaco ('null'): ahí postMessage solo admite '*'.
   const target = () => (hostOrigin && hostOrigin !== 'null' && /^https?:\/\//.test(hostOrigin) ? hostOrigin : '*');
@@ -368,6 +376,7 @@ export function cardViewMain(win: any, doc: any, parseDodFn: (d: unknown) => Arr
   if (typeof win.ResizeObserver === 'function') new win.ResizeObserver(() => resize()).observe(htmlEl);
   const show = (...nodes: any[]) => { root.replaceChildren(...nodes); resize(); };
   const message = (text: string, cls = 'empty', role = 'status') => { const n = el('div', cls, text); n.setAttribute('role', role); return n; };
+  const errText = (r: any) => (r && Array.isArray(r.content) && r.content[0] && r.content[0].text) || 'error desconocido';
 
   const HOST_VARS: Record<string, string> = {
     '--color-background-primary': '--bg', '--color-background-secondary': '--card', '--color-text-primary': '--fg',
@@ -406,11 +415,12 @@ export function cardViewMain(win: any, doc: any, parseDodFn: (d: unknown) => Arr
       const ul = el('ul', 'check');
       for (const i of b.items) {
         const li = el('li');
-        const mark = el('span', i.ok ? 'mark ok' : 'mark', i.ok ? '✓' : '○');
+        const mark = el('span', i.ok ? 'mark ok' : 'mark', i.mark || (i.ok ? '✓' : '○'));
         mark.setAttribute('aria-hidden', 'true');
         li.appendChild(mark);
         li.appendChild(el('span', '', i.text));
-        li.appendChild(el('span', 'vh', i.ok ? ' (cumplido)' : ' (pendiente)'));
+        if (i.badge) li.appendChild(el('span', 'b', i.badge));
+        if (!i.mark) li.appendChild(el('span', 'vh', i.ok ? ' (cumplido)' : ' (pendiente)'));
         ul.appendChild(li);
       }
       return ul;
@@ -420,11 +430,22 @@ export function cardViewMain(win: any, doc: any, parseDodFn: (d: unknown) => Arr
       for (const i of b.items) ul.appendChild(el('li', i.cls, i.text));
       return ul;
     }
+    if (b.k === 'turns') {
+      const wrap = el('div');
+      for (const t of b.items) {
+        const d = el('div', 'turn');
+        d.appendChild(el('span', 'who', t.who));
+        if (t.when) d.appendChild(el('span', 'sub', ` ${t.when}`));
+        d.appendChild(el('pre', '', t.text));
+        wrap.appendChild(d);
+      }
+      return wrap;
+    }
     if (b.k === 'table') {
       const table = el('table');
       const thead = el('thead');
       const hr = el('tr');
-      for (const h of b.head) { const th = el('th', '', h); th.setAttribute('scope', 'col'); hr.appendChild(th); }
+      for (const hd of b.head) { const th = el('th', '', hd); th.setAttribute('scope', 'col'); hr.appendChild(th); }
       thead.appendChild(hr);
       table.appendChild(thead);
       const tbody = el('tbody');
@@ -435,41 +456,58 @@ export function cardViewMain(win: any, doc: any, parseDodFn: (d: unknown) => Arr
     return el('div');
   }
 
-  function render(): void {
-    if (!current) return;
-    const m = cardModelFn(current.task, current.trace, parseDodFn);
+  /** Cabecera + secciones { id, title, blocks } del mismo modelo que pinta el servidor. */
+  function sections(title: string, badges: Array<{ text: string; cls: string }>, secs: any[], toolbarNode: any): any[] {
     const header = el('header');
-    header.appendChild(el('h1', '', m.title));
-    const badges = el('div', 'sub');
-    for (const b of m.badges) badges.appendChild(el('span', b.cls ? `b ${b.cls}` : 'b', b.text));
-    header.appendChild(badges);
+    header.appendChild(el('h1', '', title));
+    const sub = el('div', 'sub');
+    for (const b of badges) sub.appendChild(el('span', b.cls ? `b ${b.cls}` : 'b', b.text));
+    header.appendChild(sub);
+    if (toolbarNode) header.appendChild(toolbarNode);
     const main = el('main');
-    for (const s of m.sections) {
-      const h = el('h2', '', s.title);
-      h.setAttribute('id', `h-${s.id}`);
+    for (const s of secs) {
+      const hd = el('h2', '', s.title);
+      hd.setAttribute('id', `h-${s.id}`);
       const box = el('section', 'box');
       box.setAttribute('aria-labelledby', `h-${s.id}`);
       for (const b of s.blocks) box.appendChild(block(b));
-      main.appendChild(h);
+      main.appendChild(hd);
       main.appendChild(box);
     }
-    show(header, main);
+    return [header, main];
   }
 
-  function loadTrace(task: any): void {
-    if (!hostCaps.serverTools) { current = { task, trace: { unavailable: true } }; render(); return; }
-    request('tools/call', { name: 'get_task_trace', arguments: { task_id: String(task.id), summary_only: true } })
-      .then((r: any) => {
-        if (!current || current.task !== task) return;
-        const txt = r && Array.isArray(r.content) && r.content[0] && r.content[0].text;
-        current = { task, trace: r && r.isError ? { error: txt || 'error desconocido' } : (r && r.structuredContent) || {} };
-        render();
-      })
-      .catch((e: Error) => {
-        if (!current || current.task !== task) return;
-        current = { task, trace: { error: e.message } };
-        render();
-      });
+  const deliver = (sc: any) => { loadedAt = new Date(); h.onResult(sc || {}); };
+
+  /** Hora de la última carga y, si el host lo permite, botón que vuelve a llamar a la herramienta. */
+  function toolbar(call: { name: string; arguments: Record<string, unknown> } | null): any {
+    const bar = el('div', 'toolbar');
+    const stamp = el('span', 'sub', loadedAt ? `Actualizado a las ${loadedAt.toTimeString().slice(0, 8)}` : '');
+    stamp.setAttribute('aria-live', 'polite');
+    bar.appendChild(stamp);
+    if (!call || !hostCaps.serverTools) return bar;
+    const btn = el('button', 'btn', 'Actualizar');
+    btn.setAttribute('type', 'button');
+    const err = el('span', 'bad');
+    err.setAttribute('role', 'alert');
+    const onClick = () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = 'Actualizando…';
+      err.textContent = '';
+      request('tools/call', call)
+        .then((r: any) => { if (r && r.isError) throw new Error(errText(r)); deliver(r && r.structuredContent); })
+        .catch((e: Error) => {
+          btn.disabled = false;
+          btn.textContent = 'Actualizar';
+          err.textContent = `No se pudo actualizar: ${e.message}`;
+          resize();
+        });
+    };
+    if (typeof btn.addEventListener === 'function') btn.addEventListener('click', onClick);
+    bar.appendChild(btn);
+    bar.appendChild(err);
+    return bar;
   }
 
   win.addEventListener('message', (ev: any) => {
@@ -488,50 +526,187 @@ export function cardViewMain(win: any, doc: any, parseDodFn: (d: unknown) => Arr
     }
     if (m.method === 'ui/notifications/tool-result') {
       const r = m.params || {};
-      const task = r.structuredContent && r.structuredContent.task;
-      if (r.isError) {
-        current = null;
-        const txt = Array.isArray(r.content) && r.content[0] && r.content[0].text;
-        show(message(`No se pudo cargar la historia: ${txt || 'error desconocido'}. Vuelve a pedir get_task.`, 'empty bad', 'alert'));
-      } else if (task) {
-        current = { task, trace: undefined };
-        render();
-        loadTrace(task);
-      } else {
-        current = null;
-        show(message('La respuesta no trae ninguna historia. Pide get_task con un task_id existente.'));
-      }
+      if (r.isError) show(message(`${h.failed}: ${errText(r)}.`, 'empty bad', 'alert'));
+      else deliver(r.structuredContent);
     } else if (m.method === 'ui/notifications/host-context-changed') {
       applyHostContext(m.params);
     } else if (m.method === 'ui/notifications/tool-cancelled') {
-      current = null;
-      show(message('La consulta se canceló. Vuelve a pedir get_task para ver la ficha.'));
+      show(message(h.cancelled));
     } else if (m.method === 'ui/resource-teardown' && m.id !== undefined) {
       send({ jsonrpc: '2.0', id: m.id, result: {} });
     }
   });
 
-  show(message('Cargando la historia…'));
-  request('ui/initialize', { appInfo: { name: 'agileforge-card', version: '1.1.0' }, appCapabilities: {}, protocolVersion })
+  show(message(h.loading));
+  request('ui/initialize', { appInfo: { name: appName, version: '1.2.0' }, appCapabilities: {}, protocolVersion })
     .then((res: any) => {
       hostCaps = (res && res.hostCapabilities) || {};
       applyHostContext(res && res.hostContext);
       notify('ui/notifications/initialized');
     })
     .catch((e: Error) => show(message(`El host no aceptó la vista: ${e.message}`, 'empty bad', 'alert')));
+
+  return { el, show, message, block, sections, toolbar, request, errText, caps: () => hostCaps };
 }
 
-/** HTML estático de la vista de ficha: CSS común + el script anterior, sin datos del panel. */
+/** Vista de get_task: ficha con el mismo cardModel que el servidor y la traza pedida con tools/call. */
+export function cardViewMain(win: any, doc: any, kitFn: typeof viewKit, parseDodFn: (d: unknown) => Array<{ text: string; done: boolean }>, cardModelFn: (task: any, trace: any, p: any) => any, protocolVersion: string): void {
+  let current: { task: any; trace: any } | null = null;
+  const kit = kitFn(win, doc, protocolVersion, 'agileforge-card', {
+    loading: 'Cargando la historia…',
+    cancelled: 'La consulta se canceló. Vuelve a pedir get_task para ver la ficha.',
+    failed: 'No se pudo cargar la historia',
+    onResult(sc: any) {
+      const task = sc && sc.task;
+      if (!task) { current = null; kit.show(kit.message('La respuesta no trae ninguna historia. Pide get_task con un task_id existente.')); return; }
+      current = { task, trace: undefined };
+      render();
+      loadTrace(task);
+    },
+  });
+
+  function render(): void {
+    if (!current) return;
+    const m = cardModelFn(current.task, current.trace, parseDodFn);
+    kit.show(...kit.sections(m.title, m.badges, m.sections, kit.toolbar({ name: 'get_task', arguments: { task_id: String(current.task.id) } })));
+  }
+
+  function loadTrace(task: any): void {
+    if (!kit.caps().serverTools) { current = { task, trace: { unavailable: true } }; render(); return; }
+    kit.request('tools/call', { name: 'get_task_trace', arguments: { task_id: String(task.id), summary_only: true } })
+      .then((r: any) => {
+        if (!current || current.task !== task) return;
+        current = { task, trace: r && r.isError ? { error: kit.errText(r) } : (r && r.structuredContent) || {} };
+        render();
+      })
+      .catch((e: Error) => {
+        if (!current || current.task !== task) return;
+        current = { task, trace: { error: e.message } };
+        render();
+      });
+  }
+}
+
+/** Modelo del acta (cabecera y secciones). Autocontenida: la vista la inyecta con toString(). */
+export function meetingModel(mt: any): any {
+  const turns: any[] = Array.isArray(mt?.turns) ? mt.turns : [];
+  const items: any[] = Array.isArray(mt?.action_items) ? mt.action_items : [];
+  const msg = (text: string) => ({ k: 'msg', text, cls: '', role: 'status' });
+  const secs: any[] = [];
+  if (mt?.summary) secs.push({ id: 'summary', title: 'Resumen', blocks: [{ k: 'pre', text: String(mt.summary) }] });
+  if (mt?.resolution) secs.push({ id: 'resolution', title: 'Resolución', blocks: [{ k: 'pre', text: String(mt.resolution) }] });
+  secs.push({
+    id: 'actions', title: `Acuerdos (${items.length})`,
+    blocks: items.length
+      ? [{ k: 'check', items: items.map((i) => ({ text: typeof i === 'string' ? i : String(i?.title ?? i?.text ?? JSON.stringify(i)), ok: false, mark: '→', badge: i && typeof i === 'object' && i.assigned_to ? String(i.assigned_to) : '' })) }]
+      : [msg('Sin acuerdos registrados. Ciérrala con close_meeting para generarlos.')],
+  });
+  secs.push({
+    id: 'turns', title: 'Transcripción',
+    blocks: turns.length
+      ? [{ k: 'turns', items: turns.map((t) => ({ who: String(t.name || t.role_id || '?'), when: String(t.timestamp || ''), text: String(t.statement ?? '') })) }]
+      : [msg('La reunión aún no tiene intervenciones.')],
+  });
+  const badges = [mt?.type, mt?.status, `${turns.length} intervenciones`].filter(Boolean).map((t) => ({ text: String(t), cls: '' }));
+  return { title: String(mt?.title || mt?.topic || 'Reunión'), badges, sections: secs };
+}
+
+/** Vista de get_meeting: acta pintada desde el structuredContent. */
+export function meetingViewMain(win: any, doc: any, kitFn: typeof viewKit, meetingModelFn: (m: any) => any, protocolVersion: string): void {
+  const kit = kitFn(win, doc, protocolVersion, 'agileforge-meeting', {
+    loading: 'Cargando el acta…',
+    cancelled: 'La consulta se canceló. Vuelve a pedir get_meeting para ver el acta.',
+    failed: 'No se pudo cargar la reunión',
+    onResult(sc: any) {
+      const mt = sc && (sc.meeting || sc);
+      if (!mt || (!mt.id && !mt.title && !mt.topic && !Array.isArray(mt.turns))) {
+        kit.show(kit.message('La respuesta no trae ninguna reunión. Pide get_meeting con un meeting_id existente.'));
+        return;
+      }
+      const m = meetingModelFn(mt);
+      kit.show(...kit.sections(m.title, m.badges, m.sections, kit.toolbar(mt.id ? { name: 'get_meeting', arguments: { meeting_id: String(mt.id) } } : null)));
+    },
+  });
+}
+
+/** Modelo del tablero a partir de get_overview. Autocontenida: la vista la inyecta con toString(). */
+export function boardModel(ov: any): any {
+  const STATUS: Array<[string, string]> = [['backlog', 'Backlog'], ['en_progreso', 'En progreso'], ['revision', 'Revisión'], ['completada', 'Completada']];
+  const msg = (text: string) => ({ k: 'msg', text, cls: '', role: 'status' });
+  const sp = ov?.sprint;
+  const cols = ov?.columns || {};
+  const tasks: any[] = Array.isArray(ov?.tasks) ? ov.tasks : [];
+  const secs: any[] = [];
+  if (sp) {
+    const pct = Math.max(0, Math.min(100, Math.round(Number(sp.progress_pct ?? 0))));
+    secs.push({ id: 'sprint', title: `Sprint ${sp.number ?? ''}`.trim(), blocks: [
+      { k: 'line', text: `${sp.name || ''}${sp.goal ? ` — ${sp.goal}` : ''}`, cls: '' },
+      { k: 'line', text: `${sp.points_done ?? 0}/${sp.points_total ?? 0} pts (${pct} %) · ${sp.days_remaining ?? '?'} días restantes`, cls: '' },
+      { k: 'bar', pct, label: 'Avance del sprint' },
+    ] });
+  } else {
+    secs.push({ id: 'sprint', title: 'Sprint', blocks: [msg('No hay sprint activo. Inícialo con start_sprint.')] });
+  }
+  secs.push({ id: 'columns', title: 'Columnas', blocks: [{ k: 'table', head: ['Estado', 'Historias', 'Puntos'],
+    rows: STATUS.map(([k, label]) => [label, String(cols[k]?.count ?? tasks.filter((t) => t.status === k).length), String(cols[k]?.points ?? '—')]) }] });
+  for (const [k, label] of STATUS) {
+    const list = tasks.filter((t) => t.status === k);
+    secs.push({ id: `st-${k}`, title: `${label} (${list.length})`, blocks: list.length
+      ? [{ k: 'check', items: list.map((t) => ({ text: `${t.id} · ${t.title ?? ''}${t.role_name ? ` — ${t.role_name}` : ''}`, ok: k === 'completada', mark: k === 'completada' ? '✓' : '•', badge: t.locked_by ? `en uso: ${t.locked_agent || t.locked_by}` : '' })) }]
+      : [msg('Sin historias en esta columna.')] });
+  }
+  const working: any[] = Array.isArray(ov?.working) ? ov.working : [];
+  secs.push({ id: 'working', title: 'Quién trabaja en qué', blocks: working.length
+    ? [{ k: 'list', items: working.map((w) => ({ text: `${w.name || w.role_id}: ${w.task_id} · ${w.task_title ?? ''}`, cls: '' })) }]
+    : [msg('Nadie tiene una historia tomada ahora mismo.')] });
+  const badges = ov?.since_yesterday
+    ? [{ text: `${ov.since_yesterday.completed ?? 0} completadas desde ayer`, cls: 'ok' }, { text: `${ov.since_yesterday.to_review ?? 0} a revisión`, cls: '' }]
+    : [];
+  return { title: `Tablero · ${ov?.project?.name || ov?.project?.id || 'proyecto activo'}`, badges, sections: secs };
+}
+
+/** Vista de get_overview: tablero (sprint, columnas, historias por estado y quién trabaja). */
+export function boardViewMain(win: any, doc: any, kitFn: typeof viewKit, boardModelFn: (ov: any) => any, protocolVersion: string): void {
+  const kit = kitFn(win, doc, protocolVersion, 'agileforge-board', {
+    loading: 'Cargando el tablero…',
+    cancelled: 'La consulta se canceló. Vuelve a pedir get_overview para ver el tablero.',
+    failed: 'No se pudo cargar el tablero',
+    onResult(sc: any) {
+      if (!sc || (!sc.columns && !Array.isArray(sc.tasks))) {
+        kit.show(kit.message('La respuesta no trae el tablero. Pide get_overview.'));
+        return;
+      }
+      const m = boardModelFn(sc);
+      const args: Record<string, unknown> = sc.project && sc.project.id ? { project: String(sc.project.id) } : {};
+      kit.show(...kit.sections(m.title, m.badges, m.sections, kit.toolbar({ name: 'get_overview', arguments: args })));
+    },
+  });
+}
+
+function viewHtml(title: string, call: string): string {
+  return page(title, `<div id="app" aria-live="polite"></div><script>${call.replace(/<\/script/gi, '<\\/script')}</script>`);
+}
+const P = JSON.stringify(MCP_APP_PROTOCOL);
+
+/** HTML estático de cada vista: CSS común + su script, sin datos del panel. */
 export function renderCardViewHtml(): string {
-  const script = `(${cardViewMain.toString()})(window, document, (${parseDod.toString()}), (${cardModel.toString()}), ${JSON.stringify(MCP_APP_PROTOCOL)});`;
-  return page('Ficha — AgileForge', `<div id="app" aria-live="polite"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script>`);
+  return viewHtml('Ficha — AgileForge', `(${cardViewMain.toString()})(window, document, (${viewKit.toString()}), (${parseDod.toString()}), (${cardModel.toString()}), ${P});`);
+}
+export function renderMeetingViewHtml(): string {
+  return viewHtml('Acta — AgileForge', `(${meetingViewMain.toString()})(window, document, (${viewKit.toString()}), (${meetingModel.toString()}), ${P});`);
+}
+export function renderBoardViewHtml(): string {
+  return viewHtml('Tablero — AgileForge', `(${boardViewMain.toString()})(window, document, (${viewKit.toString()}), (${boardModel.toString()}), ${P});`);
 }
 
 export function registerCardViewResource(server: McpServer): void {
-  server.resource(
-    'card-view',
-    CARD_VIEW_URI,
-    { mimeType: APP_MIME, description: 'Vista MCP App de get_task: pinta la ficha (DoD, presupuesto, spec y deriva, traza) desde el resultado de la herramienta', _meta: UI_META },
-    async (uri) => ({ contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardViewHtml(), _meta: UI_META }] })
-  );
+  const views: Array<[string, string, string, () => string]> = [
+    ['card-view', CARD_VIEW_URI, 'Vista MCP App de get_task: pinta la ficha (DoD, presupuesto, spec y deriva, traza) desde el resultado de la herramienta', renderCardViewHtml],
+    ['meeting-view', MEETING_VIEW_URI, 'Vista MCP App de get_meeting: acta con resumen, resolución, acuerdos y transcripción', renderMeetingViewHtml],
+    ['board-view', BOARD_VIEW_URI, 'Vista MCP App de get_overview: sprint, columnas, historias por estado y quién trabaja en qué', renderBoardViewHtml],
+  ];
+  for (const [name, uri, description, render] of views) {
+    server.resource(name, uri, { mimeType: APP_MIME, description, _meta: UI_META },
+      async (u) => ({ contents: [{ uri: u.href, mimeType: APP_MIME, text: render(), _meta: UI_META }] }));
+  }
 }

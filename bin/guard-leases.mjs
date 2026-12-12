@@ -25,10 +25,10 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConnection, call } from './lib/af-api.mjs';
 
-const MARK = '# agileforge-guard-leases';
+export const MARK = '# agileforge-guard-leases';
 const BATCH = 500; // máximo que acepta POST leases/check por petición
 
 /** Interpreta argv: banderas, --task <id> y --files <ruta...> (hasta la siguiente bandera). */
@@ -73,10 +73,31 @@ function hookPath() {
   return path.resolve(gitDir, 'pre-commit');
 }
 
+/**
+ * Orden que ejecuta el hook. Si el script vive dentro del repositorio, la ruta es relativa a su raíz: el hook sigue
+ * funcionando si el repositorio se mueve o se clona en otra carpeta, y en cada worktree usa su propia copia.
+ */
+export function hookCommand(scriptPath, topLevel) {
+  const script = path.resolve(scriptPath);
+  if (topLevel) {
+    const rel = path.relative(path.resolve(topLevel), script);
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return `node "$(git rev-parse --show-toplevel)/${rel.replace(/\\/g, '/')}" || exit 1`;
+    }
+  }
+  return `node "${script.replace(/\\/g, '/')}" || exit 1`;
+}
+
 function install() {
   const file = hookPath();
-  const script = fileURLToPath(import.meta.url).replace(/\\/g, '/');
-  const body = `#!/bin/sh\n${MARK}\nnode "${script}" || exit 1\n`;
+  const cmd = hookCommand(fileURLToPath(import.meta.url), git('rev-parse', '--show-toplevel'));
+  const body = `#!/bin/sh\n${MARK}\n${cmd}\n`;
+  // El proyecto queda fijado en el repositorio: el hook no depende de qué proyecto esté activo en el panel
+  const envProject = (process.env.AGILEFORGE_PROJECT || '').trim();
+  if (envProject) {
+    git('config', 'agileforge.project', envProject);
+    console.log(`· Proyecto fijado en git config agileforge.project = ${envProject}`);
+  }
   if (fs.existsSync(file)) {
     const cur = fs.readFileSync(file, 'utf8');
     if (cur.includes(MARK)) {
@@ -86,7 +107,7 @@ function install() {
     // Hook ajeno: el guard va justo tras el shebang. Al final no se ejecutaría si el hook termina con exit 0.
     const lines = cur.split('\n');
     const at = lines[0].startsWith('#!') ? 1 : 0;
-    lines.splice(at, 0, MARK, `node "${script}" || exit 1`);
+    lines.splice(at, 0, MARK, cmd);
     fs.writeFileSync(file, lines.join('\n'));
     console.log(`✓ Guard añadido al principio del hook existente: ${file}`);
     strictNote();
@@ -165,27 +186,36 @@ function ownTask(opts) {
   return r.status === 0 ? r.stdout.trim() || null : null;
 }
 
-async function check(opts) {
+/**
+ * Comprueba los archivos contra las reservas. deps permite inyectar conexión, llamada y entorno (pruebas):
+ * { loadConnection, call, env, stagedFiles, ownTask, ownProject }.
+ */
+export async function check(opts, deps = {}) {
+  const env = deps.env || process.env;
+  const d = { loadConnection, call, stagedFiles, ownTask, ownProject, ...deps };
   let files = opts.files;
   if (!files) {
     // Rutas relativas a la raíz del repositorio, igual que las reserva reserve_files
-    files = stagedFiles();
+    files = d.stagedFiles();
   }
   if (files.length === 0) return 0;
 
-  const strict = process.env.AGILEFORGE_GUARD_STRICT === '1';
+  const strict = env.AGILEFORGE_GUARD_STRICT === '1';
   let conn;
   try {
-    conn = loadConnection();
+    conn = d.loadConnection();
   } catch (e) {
-    console.error(`⚠ Guard de reservas: ${e.message}`);
+    console.error(`⚠ Guard de reservas: ${e.message}${strict ? ' Commit detenido (AGILEFORGE_GUARD_STRICT=1).' : ' Se continúa.'}`);
     return strict ? 1 : 0;
   }
-  if (!conn.agentId || !conn.agentKey) {
+  if (conn.agentId && !conn.agentKey) {
+    // Sin clave el panel rechaza el agent_id (401): se avisa con la causa exacta en lugar de un error genérico
+    console.error(`⚠ Guard de reservas: AGILEFORGE_AGENT_ID=${conn.agentId} pero falta AGILEFORGE_AGENT_KEY. Defínela con la clave de ese agente (la misma que usa su MCP).`);
+  } else if (!conn.agentId) {
     console.error('⚠ Guard de reservas: falta la identidad del agente (AGILEFORGE_AGENT_ID / AGILEFORGE_AGENT_KEY). Tus propias reservas contarán como ajenas.');
   }
-  const taskId = ownTask(opts);
-  const project = ownProject();
+  const taskId = d.ownTask(opts);
+  const project = d.ownProject();
   const conflicts = [];
   let released = 0;
   let taskVerified = null;
@@ -194,7 +224,7 @@ async function check(opts) {
     const body = { client: 'git-hook', files: files.slice(i, i + BATCH) };
     if (taskId) body.task_id = taskId;
     if (project) body.project = project;
-    const r = await call(conn, 'POST', 'leases/check', body);
+    const r = await d.call(conn, 'POST', 'leases/check', body);
     if (r.status !== 200 || !r.json) {
       console.error(`⚠ Guard de reservas: no se pudo comprobar (${r.error}).${strict ? ' Commit detenido (AGILEFORGE_GUARD_STRICT=1).' : ' Se continúa.'}`);
       return strict ? 1 : 0;
@@ -221,20 +251,28 @@ async function check(opts) {
   return 1;
 }
 
-let code;
-try {
-  const opts = parseArgs(process.argv.slice(2));
-  if (opts.flags.has('--help')) {
-    console.log(USAGE);
-    code = 0;
-  } else if (opts.unknown.length) {
-    console.error(`✗ Opción desconocida: ${opts.unknown.join(' ')}\n\n${USAGE}`);
-    code = 2;
-  } else if (opts.flags.has('--install')) code = install();
-  else if (opts.flags.has('--uninstall')) code = uninstall();
-  else code = await check(opts);
-} catch (e) {
-  console.error(`✗ Guard de reservas: ${e.message}`);
-  code = 1;
+/** Punto de entrada: devuelve el código de salida (0 pasa, 1 detiene el commit, 2 uso incorrecto). */
+export async function main(argv) {
+  try {
+    const opts = parseArgs(argv);
+    if (opts.flags.has('--help')) {
+      console.log(USAGE);
+      return 0;
+    }
+    if (opts.unknown.length) {
+      console.error(`✗ Opción desconocida: ${opts.unknown.join(' ')}\n\n${USAGE}`);
+      return 2;
+    }
+    if (opts.flags.has('--install')) return install();
+    if (opts.flags.has('--uninstall')) return uninstall();
+    return await check(opts);
+  } catch (e) {
+    console.error(`✗ Guard de reservas: ${e.message}`);
+    return 1;
+  }
 }
-process.exit(code);
+
+// Solo al ejecutarse como script: importarlo (pruebas) no termina el proceso
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  process.exit(await main(process.argv.slice(2)));
+}

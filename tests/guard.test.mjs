@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { api, action, newTask, agentKey, BASE, TOKEN, ROOT } from './helpers.mjs';
 
 const ROLE = 'backend_architect';
@@ -214,5 +215,101 @@ test('Reservas: carpeta frente a archivo, mayúsculas y rutas fuera del reposito
   for (const bad of ['../fuera.php', 'src/../../x.php', 'C:/Windows/x.php', '\\\\srv\\share\\x.php']) {
     assert.equal((await api('POST', `tasks/${t2.id}/leases`, { ...B, files: [bad] })).status, 422, bad);
     assert.equal((await api('POST', 'leases/check', { ...B, files: [bad] })).status, 422, bad);
+  }
+});
+
+test('Guard: un lock en curso sin heartbeat en más de 30 minutos libera sus reservas', async () => {
+  const file = `src/guard-stale-${Date.now()}.php`;
+  const t = await claimedWithLease([file]);
+  const blocked = await api('POST', 'leases/check', { ...B, files: [file] });
+  assert.equal(blocked.json.ok, false, blocked.text);
+
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.AGILEFORGE_DB_PATH);
+  const old = new Date(Date.now() - 40 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+  db.prepare('UPDATE tasks SET locked_at = ? WHERE id = ?').run(old, t.id);
+  db.close();
+
+  const after = await api('POST', 'leases/check', { ...B, files: [file] });
+  assert.equal(after.status, 200, after.text);
+  assert.equal(after.json.ok, true, after.text);
+  assert.ok(after.json.released_stale >= 1, after.text);
+  const act = await api('GET', `tasks/${t.id}`);
+  assert.match(JSON.stringify(act.json), /leases_force_released/);
+});
+
+test('Guard: sin project, el proyecto sale de la historia (task_id) y no del proyecto activo', async () => {
+  const file = `src/guard-proj-${Date.now()}.php`;
+  const t = await claimedWithLease([file]);
+  const other = `guard-otro-${Date.now()}`;
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.AGILEFORGE_DB_PATH);
+  const orig = db.prepare('SELECT project_id FROM tasks WHERE id = ?').get(t.id).project_id;
+  db.prepare('INSERT INTO projects (id, name, path, active) VALUES (?, ?, ?, 0)').run(other, 'Otro', '/tmp/otro');
+  db.prepare('UPDATE tasks SET project_id = ? WHERE id = ?').run(other, t.id);
+  db.prepare('UPDATE file_leases SET project_id = ? WHERE task_id = ?').run(other, t.id);
+  try {
+    // Con la historia, B ve la reserva del otro proyecto aunque no lo tenga activo
+    const viaTask = await api('POST', 'leases/check', { ...B, files: [file], task_id: t.id });
+    assert.equal(viaTask.status, 200, viaTask.text);
+    assert.equal(viaTask.json.project_id, other);
+    assert.equal(viaTask.json.ok, false);
+    // Sin historia ni project, manda el proyecto activo, donde no hay reserva
+    const active = await api('POST', 'leases/check', { ...B, files: [file] });
+    assert.equal(active.json.ok, true, active.text);
+    assert.notEqual(active.json.project_id, other);
+  } finally {
+    db.prepare('UPDATE file_leases SET project_id = ? WHERE task_id = ?').run(orig, t.id);
+    db.prepare('UPDATE tasks SET project_id = ? WHERE id = ?').run(orig, t.id);
+    db.prepare('DELETE FROM projects WHERE id = ?').run(other);
+    db.close();
+  }
+});
+
+test('Guard: panel caído deja pasar por defecto y detiene con AGILEFORGE_GUARD_STRICT=1; falta de clave se nombra', async () => {
+  const { check, hookCommand } = await import(pathToFileURL(GUARD).href);
+  const logs = [];
+  const orig = console.error;
+  console.error = (...a) => logs.push(a.join(' '));
+  try {
+    const down = async () => ({ status: 0, json: null, error: 'sin conexión con http://127.0.0.1:9' });
+    const base = { loadConnection: () => ({ apiUrl: 'x', token: 't', agentId: 'guard-A', agentKey: 'k'.repeat(32) }), call: down, ownTask: () => null, ownProject: () => null };
+    assert.equal(await check({ files: ['a.php'] }, { ...base, env: {} }), 0);
+    assert.match(logs.join('\n'), /Se continúa/);
+    assert.equal(await check({ files: ['a.php'] }, { ...base, env: { AGILEFORGE_GUARD_STRICT: '1' } }), 1);
+    assert.match(logs.join('\n'), /Commit detenido \(AGILEFORGE_GUARD_STRICT=1\)/);
+
+    // Sin conexión configurada: misma regla
+    const noConn = { ...base, loadConnection: () => { throw new Error('Falta la conexión con el panel.'); } };
+    assert.equal(await check({ files: ['a.php'] }, { ...noConn, env: {} }), 0);
+    assert.equal(await check({ files: ['a.php'] }, { ...noConn, env: { AGILEFORGE_GUARD_STRICT: '1' } }), 1);
+
+    // agent_id sin clave: el aviso nombra AGILEFORGE_AGENT_KEY
+    logs.length = 0;
+    const ok = async () => ({ status: 200, json: { ok: true, conflicts: [], released_stale: 0 } });
+    const noKey = { ...base, call: ok, loadConnection: () => ({ apiUrl: 'x', token: 't', agentId: 'guard-A', agentKey: null }) };
+    assert.equal(await check({ files: ['a.php'] }, { ...noKey, env: {} }), 0);
+    assert.match(logs.join('\n'), /falta AGILEFORGE_AGENT_KEY/);
+    // Sin archivos no llama al panel
+    assert.equal(await check({ files: [] }, { ...base, call: () => assert.fail('no debe llamar') }), 0);
+  } finally {
+    console.error = orig;
+  }
+
+  // Ruta del hook: relativa a la raíz si el script está dentro del repositorio, absoluta si no
+  const root = path.resolve('/repo');
+  assert.equal(hookCommand(path.join(root, 'bin', 'guard-leases.mjs'), root), 'node "$(git rev-parse --show-toplevel)/bin/guard-leases.mjs" || exit 1');
+  const outside = hookCommand(path.resolve('/otro/guard-leases.mjs'), root);
+  assert.match(outside, /^node ".*otro\/guard-leases\.mjs" \|\| exit 1$/);
+});
+
+test('Guard CLI: --install fija agileforge.project desde AGILEFORGE_PROJECT', () => {
+  const { dir, g } = tmpRepo();
+  try {
+    const r = guard(['--install'], { cwd: dir, env: { AGILEFORGE_PROJECT: 'proyecto-x' } });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(g('config', '--get', 'agileforge.project').stdout.trim(), 'proyecto-x');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

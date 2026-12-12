@@ -434,7 +434,7 @@ class TaskController
 
         $agentId = Bootstrap::agentId();
         $result = Database::transaction(function (PDO $pdo) use ($id, $evidence, $roleKey, $summary, $client, $agentId) {
-            $stmt = $pdo->prepare("SELECT id, status, locked_by, locked_at, locked_agent, plan_json FROM tasks WHERE id = ?");
+            $stmt = $pdo->prepare("SELECT id, status, locked_by, locked_at, locked_agent, plan_json, git_meta_json FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $row = $stmt->fetch();
             $stmt->closeCursor();
@@ -460,6 +460,10 @@ class TaskController
                 $st = (string)($plan['status'] ?? 'pending');
                 return ['error' => "El plan de la historia {$id} está '{$st}': debe aprobarse (approve_plan) antes de entregarla a revisión.", 'code' => 409];
             }
+
+            // El commit que QA va a revisar: solo ese podrá sacar el PR de borrador (worktree ready)
+            $gm = json_decode((string)($row['git_meta_json'] ?? 'null'), true);
+            $evidence['reviewed_commit_sha'] = is_array($gm) && isset($gm['commit_sha']) && is_string($gm['commit_sha']) ? $gm['commit_sha'] : null;
 
             $pdo->prepare("UPDATE tasks SET status = 'revision', review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 ->execute([json_encode($evidence, JSON_UNESCAPED_UNICODE), $id]);

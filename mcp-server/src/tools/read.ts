@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ReadClient } from '../client.js';
 import { toolsetEnabled } from '../config.js';
 import { READ_ONLY, ok, run } from './util.js';
-import { CARD_VIEW_URI } from '../ui-app.js';
+import { BOARD_VIEW_URI, CARD_VIEW_URI, MEETING_VIEW_URI } from '../ui-app.js';
 
 export const PRIORITIES = ['critica', 'alta', 'media', 'baja'] as const;
 export const STATUSES = ['backlog', 'en_progreso', 'revision', 'completada'] as const;
@@ -18,6 +18,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
       description: 'Panorama completo del proyecto en una llamada: sprint, columnas, tareas, quién trabaja en qué, reuniones, decisiones y actividad reciente.',
       inputSchema: { project: z.string().max(20000).optional().describe('Id de proyecto (por defecto, el activo)') },
       annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: BOARD_VIEW_URI } },
     }, (a) => run(() => c.get('overview', { project: a.project }), ['success']));
   }
 
@@ -99,6 +100,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
       description: 'Acta completa de una reunión con todos sus turnos.',
       inputSchema: { meeting_id: z.string().max(20000).describe('Ej. MEET-001') },
       annotations: READ_ONLY,
+      _meta: { ui: { resourceUri: MEETING_VIEW_URI } },
     }, (a) => run(() => c.get(`meetings/${encodeURIComponent(a.meeting_id)}`)));
   }
 

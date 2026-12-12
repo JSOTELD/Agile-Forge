@@ -289,13 +289,29 @@ async function main(argv) {
   async function pr() {
     const task = await getTask();
     requireOwn(task, ['en_progreso', 'revision'], 'abrir su PR');
+    if (!task.locked_agent) fail(`${id} no tiene dueño: tómala con claim_task antes de subir commits a su PR.`, 2);
     const meta = gitMeta(task);
+    // La misma marca que en create: story/us-12 puede ser de us-12 y no de US-12
+    const mark = run('git', ['config', '--get', `branch.${branch}.agileforgeTask`], { allowFail: true }).out;
+    if (mark && mark !== id) fail(`La rama ${branch} es de la historia ${mark}, no de ${id}: no se sube ni se enlaza.`, 2);
     const cwd = meta.worktree_path && fs.existsSync(meta.worktree_path) ? meta.worktree_path : top;
     const remote = pushRemote(meta, cwd);
     run('git', ['push', '-u', remote, branch], { cwd });
     // commit_sha: el commit que QA verá. ready lo compara con la cabeza real del PR.
     const sha = run('git', ['rev-parse', branch], { cwd }).out;
+    let prState = '';
     if (meta.pr_url) {
+      const v = run('gh', ['pr', 'view', meta.pr_url, '--json', 'state'], { cwd, allowFail: true });
+      try {
+        prState = v.ok ? String(JSON.parse(v.out).state || '') : '';
+      } catch {
+        prState = '';
+      }
+      if (prState === 'CLOSED' || prState === 'MERGED') {
+        console.warn(`! El PR enlazado ${meta.pr_url} está ${prState === 'MERGED' ? 'fusionado' : 'cerrado'}: se abre uno nuevo.`);
+      }
+    }
+    if (meta.pr_url && prState !== 'CLOSED' && prState !== 'MERGED') {
       // Ya hay PR: solo se suben los commits nuevos y se actualiza el commit enlazado
       if (sha !== meta.commit_sha) {
         const err = await linkGit({ commit_sha: sha });
@@ -350,16 +366,26 @@ async function main(argv) {
     if (meta.pr_ready_url !== meta.pr_url) {
       fail(`QA aprobó otro PR (${meta.pr_ready_url || 'ninguno'}), no ${meta.pr_url}: vuelve a pedir revisión.`, 2);
     }
-    const view = run('gh', ['pr', 'view', meta.pr_url, '--json', 'isDraft,headRefOid'], { allowFail: true });
-    let info = {};
+    if (!meta.pr_ready_sha) {
+      fail(`QA aprobó ${id} sin commit enlazado: no se sabe qué código revisó. Ejecuta npm run worktree -- pr ${id} y vuelve a pedir revisión.`, 2);
+    }
+    const view = run('gh', ['pr', 'view', meta.pr_url, '--json', 'isDraft,headRefOid,state'], { allowFail: true });
+    let info = null;
     try {
-      info = view.ok ? JSON.parse(view.out) || {} : {};
+      info = view.ok ? JSON.parse(view.out) : null;
     } catch {
-      info = {};
+      info = null;
+    }
+    // Sin datos del PR no se comprueba nada: no se saca de borrador a ciegas
+    if (!info || typeof info.headRefOid !== 'string' || !/^[0-9a-f]{7,64}$/i.test(info.headRefOid)) {
+      fail(`No se pudo leer el PR ${meta.pr_url} con gh (${view.ok ? 'sin headRefOid' : view.err || 'error'}): no se saca de borrador.`, 2);
+    }
+    if (info.state && info.state !== 'OPEN') {
+      fail(`El PR ${meta.pr_url} está ${info.state === 'MERGED' ? 'fusionado' : 'cerrado'}: no hay nada que sacar de borrador.`, 2);
     }
     const isDraft = info.isDraft !== false;
     // QA aprobó un commit concreto: si el PR recibió commits después, esos no están revisados
-    if (meta.pr_ready_sha && info.headRefOid && info.headRefOid !== meta.pr_ready_sha) {
+    if (info.headRefOid !== meta.pr_ready_sha) {
       fail(`El PR tiene commits que QA no aprobó (aprobado ${meta.pr_ready_sha.slice(0, 12)}, PR en ${info.headRefOid.slice(0, 12)}). `
         + `Ejecuta npm run worktree -- pr ${id} y vuelve a pedir revisión.`, 2);
     }

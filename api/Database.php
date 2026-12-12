@@ -422,6 +422,15 @@ SQL;
         self::addColumnIfMissing($pdo, 'tasks', 'budget_usd', 'REAL DEFAULT 0.0');
         self::addColumnIfMissing($pdo, 'tasks', 'complexity', 'INTEGER');
         self::addColumnIfMissing($pdo, 'tasks', 'spec_json', 'TEXT');
+        // El evento guarda su proyecto: así el stream sigue entregándolo aunque la historia ya se haya borrado
+        self::addColumnIfMissing($pdo, 'task_events', 'project_id', 'TEXT');
+        // Importaciones de PRD idempotentes: un reintento con la misma batch_key devuelve el lote ya creado
+        $pdo->exec("CREATE TABLE IF NOT EXISTS prd_batches (
+            batch_key TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            created_json TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )");
         // Trazas OpenTelemetry GenAI por historia (spans de llamadas a herramientas MCP)
         $pdo->exec("CREATE TABLE IF NOT EXISTS agent_spans (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

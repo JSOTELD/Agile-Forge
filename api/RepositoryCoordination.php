@@ -733,6 +733,46 @@ trait RepositoryCoordination
         return null;
     }
 
+    /**
+     * Precio de referencia en USD por millón de tokens [entrada, salida] según la familia del modelo.
+     * Es un suelo: el coste que cuenta es el mayor entre el declarado y el calculado con esta tabla,
+     * así un agente no puede vaciar su gasto declarando 0. AGILEFORGE_MODEL_PRICES (JSON
+     * {"fragmento": [entrada, salida]}) añade o sustituye precios. Modelo desconocido: null (cuenta el declarado).
+     */
+    public static function modelPrice(string $model): ?array
+    {
+        $table = [
+            'opus'    => [5.0, 25.0],
+            'sonnet'  => [3.0, 15.0],
+            'haiku'   => [1.0, 5.0],
+            'fable'   => [1.0, 5.0],
+            'gpt-4o-mini' => [0.15, 0.6],
+            'gpt-4o'  => [2.5, 10.0],
+            'gpt-5'   => [1.25, 10.0],
+            'gemini'  => [0.3, 2.5],
+        ];
+        $override = getenv('AGILEFORGE_MODEL_PRICES');
+        if (is_string($override) && $override !== '') {
+            $extra = json_decode($override, true);
+            if (is_array($extra)) {
+                foreach ($extra as $k => $v) {
+                    if (is_string($k) && $k !== '' && is_array($v) && count($v) === 2 && is_numeric($v[0]) && is_numeric($v[1])) {
+                        $table = [strtolower($k) => [max(0.0, (float)$v[0]), max(0.0, (float)$v[1])]] + $table;
+                    }
+                }
+            } else {
+                error_log('AgileForge: AGILEFORGE_MODEL_PRICES no es JSON válido; se usa la tabla por defecto');
+            }
+        }
+        $m = strtolower($model);
+        foreach ($table as $needle => $price) {
+            if (strpos($m, (string)$needle) !== false) {
+                return $price;
+            }
+        }
+        return null;
+    }
+
     /** Registra telemetría de tokens/costo reportada por un cliente MCP externo en ai_token_usage. Valida antes con usageError(). */
     public function recordExternalUsage(array $u): array
     {
@@ -744,7 +784,11 @@ trait RepositoryCoordination
         $outTokens = min(self::usageMaxTokens(), max(0, (int)($u['output_tokens'] ?? 0)));
         $totalTokens = min(2 * self::usageMaxTokens(), max($inTokens + $outTokens, (int)($u['total_tokens'] ?? 0)));
         $rawCost = (float)($u['estimated_cost_usd'] ?? 0.0);
-        $cost = is_finite($rawCost) ? round(min(self::usageMaxCostUsd(), max(0.0, $rawCost)), 6) : 0.0;
+        $declared = is_finite($rawCost) ? round(min(self::usageMaxCostUsd(), max(0.0, $rawCost)), 6) : 0.0;
+        $price = self::modelPrice($model);
+        $computed = $price === null ? 0.0 : round(min(self::usageMaxCostUsd(), ($inTokens * $price[0] + $outTokens * $price[1]) / 1000000), 6);
+        $cost = max($declared, $computed);
+        $costSource = $computed > $declared ? 'computed' : 'declared';
         $source = trim((string)($u['context_source'] ?? 'mcp')) ?: 'mcp';
 
         $pid = null;
@@ -757,6 +801,7 @@ trait RepositoryCoordination
         if ($pid === null) {
             $pid = (string)($this->getActiveProject()['id'] ?? 'default');
         }
+        // Las historias no guardan sprint: su gasto cuenta en el sprint activo del proyecto de la historia
         $spStmt = $this->db->prepare("SELECT id FROM sprints WHERE project_id = ? AND status = 'active' ORDER BY number DESC LIMIT 1");
         $spStmt->execute([$pid]);
         $sprintId = (string)($spStmt->fetchColumn() ?: 'default');
@@ -776,6 +821,9 @@ trait RepositoryCoordination
             'model'              => $model,
             'total_tokens'       => $totalTokens,
             'estimated_cost_usd' => $cost,
+            'declared_cost_usd'  => $declared,
+            'computed_cost_usd'  => $computed,
+            'cost_source'        => $costSource,
         ];
     }
 }

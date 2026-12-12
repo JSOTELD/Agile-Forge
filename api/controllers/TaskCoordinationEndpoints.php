@@ -82,6 +82,13 @@ trait TaskCoordinationEndpoints
                 Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
             }
         }
+        if ($client !== 'web') {
+            // Con el presupuesto agotado el lock no se renueva: caduca en 30 min y la historia vuelve al equipo
+            $b = $this->repo->budgetStatus($id);
+            if ($b !== null && $b['state'] === 'exceeded') {
+                Bootstrap::fail(implode(' ', $b['messages']) . ' El lock no se renueva: entrega lo hecho (submit_for_review o handoff_task) y pide a un humano que amplíe el presupuesto desde el panel web.', 409, ['reason' => 'budget_exceeded', 'budget' => $b]);
+            }
+        }
         $res = $this->repo->heartbeatTask($id, $roleKey, $client, Bootstrap::agentId());
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
@@ -404,12 +411,37 @@ trait TaskCoordinationEndpoints
                 }
             }
         }
+        // batch_key: el agente la elige (p. ej. hash del PRD). Si la respuesta se pierde y reintenta con la misma
+        // clave, recibe el lote ya creado en vez de duplicar historias.
+        $batchKey = null;
+        if (isset($input['batch_key']) && $input['batch_key'] !== '' && $input['batch_key'] !== null) {
+            $batchKey = is_scalar($input['batch_key']) ? trim((string)$input['batch_key']) : '';
+            if (!preg_match('/^[A-Za-z0-9._:-]{1,100}$/', $batchKey)) {
+                Bootstrap::fail('batch_key debe tener entre 1 y 100 caracteres: letras, números, punto, guion, guion bajo o dos puntos', 422);
+            }
+        }
+        $batchProject = trim((string)($input['project_id'] ?? '')) ?: (string)($this->repo->getActiveProject()['id'] ?? 'default');
         $created = [];
         $indexToId = [];
+        $replayed = false;
 
         try {
-            // Todo o nada: si falla la historia k no quedan creadas las 0..k-1 (un reintento no duplica)
-            Database::transaction(function () use ($items, $client, $input, &$created, &$indexToId) {
+            // Todo o nada: si falla la historia k no quedan creadas las 0..k-1 (un reintento no duplica).
+            // BEGIN IMMEDIATE serializa dos importaciones simultáneas con la misma batch_key: la segunda ve el lote de la primera.
+            Database::transaction(function (\PDO $pdo) use ($items, $client, $input, $batchKey, $batchProject, &$created, &$indexToId, &$replayed) {
+            if ($batchKey !== null) {
+                $prev = $pdo->prepare("SELECT project_id, created_json FROM prd_batches WHERE batch_key = ?");
+                $prev->execute([$batchKey]);
+                $row = $prev->fetch(\PDO::FETCH_ASSOC);
+                if ($row) {
+                    if ((string)$row['project_id'] !== $batchProject) {
+                        throw new \RuntimeException("La batch_key '{$batchKey}' ya se usó en otro proyecto; elige otra.", 409);
+                    }
+                    $created = json_decode((string)$row['created_json'], true) ?: [];
+                    $replayed = true;
+                    return;
+                }
+            }
             foreach ($items as $idx => $item) {
                 if (!is_array($item)) {
                     throw new \InvalidArgumentException("Elemento #{$idx} inválido");
@@ -444,6 +476,10 @@ trait TaskCoordinationEndpoints
                     'complexity'  => isset($task['complexity']) ? (int)$task['complexity'] : null,
                 ];
             }
+            if ($batchKey !== null) {
+                $pdo->prepare("INSERT INTO prd_batches (batch_key, project_id, created_json) VALUES (?, ?, ?)")
+                    ->execute([$batchKey, $batchProject, json_encode($created, JSON_UNESCAPED_UNICODE)]);
+            }
             });
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 422);
@@ -468,7 +504,13 @@ trait TaskCoordinationEndpoints
             $externalDepth[(string)$dep] = $this->pendingDepth((string)$dep);
         }
 
-        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created, 'graph' => self::dependencyGraph($created, $externalDepth)], 201);
+        $out = ['success' => true, 'count' => count($created), 'tasks' => $created, 'graph' => self::dependencyGraph($created, $externalDepth)];
+        if ($batchKey !== null) {
+            $out['batch_key'] = $batchKey;
+            $out['replayed'] = $replayed;
+        }
+        // Reintento con la misma batch_key: 200 (nada nuevo creado) en lugar de 201
+        Bootstrap::jsonResponse($out, $replayed ? 200 : 201);
     }
 
     /**
@@ -546,9 +588,12 @@ trait TaskCoordinationEndpoints
             if (($task['project_id'] ?? '') !== $activeId) {
                 Bootstrap::fail("La historia '{$taskId}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
             }
+            // Solo el agente que tiene el lock carga gasto: sin lock, cualquiera podría agotar un presupuesto ajeno
             $owner = (string)($task['locked_agent'] ?? '');
-            if ($owner !== '' && $owner !== (string)Bootstrap::agentId()) {
-                Bootstrap::fail("La historia '{$taskId}' la tiene tomada otro agente: registra el uso en tu propia historia.", 403);
+            if ($owner === '' || $owner !== (string)Bootstrap::agentId()) {
+                Bootstrap::fail($owner === ''
+                    ? "La historia '{$taskId}' no está tomada: tómala con claim_task antes de registrar su uso, o regístralo sin task_id."
+                    : "La historia '{$taskId}' la tiene tomada otro agente: registra el uso en tu propia historia.", 403);
             }
         }
         $input['task_id'] = $taskId;

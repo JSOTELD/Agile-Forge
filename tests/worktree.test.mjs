@@ -58,8 +58,9 @@ if (args[0] === 'pr' && args[1] === 'list') {
 }
 if (args[0] === 'pr' && args[1] === 'view') {
   if (mode === 'ready') { console.log(JSON.stringify({ isDraft: true })); process.exit(0); }
-  if (mode === 'ready-sha') { console.log(JSON.stringify({ isDraft: true, headRefOid: process.env.AF_FAKE_HEAD || '' })); process.exit(0); }
-  if (mode === 'not-draft') { console.log(JSON.stringify({ isDraft: false })); process.exit(0); }
+  if (mode === 'ready-sha') { console.log(JSON.stringify({ isDraft: true, state: 'OPEN', headRefOid: process.env.AF_FAKE_HEAD || '' })); process.exit(0); }
+  if (mode === 'not-draft') { console.log(JSON.stringify({ isDraft: false, state: 'OPEN', headRefOid: process.env.AF_FAKE_HEAD || '' })); process.exit(0); }
+  if (mode === 'closed') { console.log(JSON.stringify({ isDraft: true, state: 'CLOSED', headRefOid: process.env.AF_FAKE_HEAD || '' })); process.exit(0); }
   console.error('no pull requests found'); process.exit(1);
 }
 if (args[0] === 'pr' && args[1] === 'create') { console.log('Creating draft...\\nhttps://github.com/o/r/pull/42'); process.exit(0); }
@@ -385,14 +386,62 @@ test('Worktree ready: saca el PR de borrador; se niega con commits no aprobados;
   // El PR ya no es borrador en GitHub: no llama a gh pr ready y el tablero se pone al día
   const t4 = await newTask();
   assert.equal((await api('POST', `tasks/${t4.id}/claim`, A)).status, 200);
-  assert.equal((await link(t4, { pr_url: 'https://github.com/o/r/pull/15', pr_draft: true })).status, 200);
+  assert.equal((await link(t4, { pr_url: 'https://github.com/o/r/pull/15', pr_draft: true, commit_sha: 'd'.repeat(40) })).status, 200);
   assert.equal((await complete(t4)).status, 200);
+  process.env.AF_FAKE_HEAD = 'd'.repeat(40);
   const gh4 = fakeGh('not-draft');
   const done = wt(['ready', t4.id], { agent: A.agent_id, gh: gh4.file });
   assert.equal(done.code, 0, done.out);
   assert.match(done.out, /ya estaba listo/);
   assert.ok(!gh4.calls().some((c) => c.args[1] === 'ready'));
   assert.equal((await getMeta(t4.id)).pr_draft, false);
+
+  // PR cerrado en GitHub: no se da por listo
+  const gh5 = fakeGh('closed');
+  const t5 = await newTask();
+  assert.equal((await api('POST', `tasks/${t5.id}/claim`, A)).status, 200);
+  assert.equal((await link(t5, { pr_url: 'https://github.com/o/r/pull/16', pr_draft: true, commit_sha: 'd'.repeat(40) })).status, 200);
+  assert.equal((await complete(t5)).status, 200);
+  const closed = wt(['ready', t5.id], { agent: A.agent_id, gh: gh5.file });
+  assert.equal(closed.code, 2, closed.out);
+  assert.match(closed.out, /cerrado/);
+  delete process.env.AF_FAKE_HEAD;
+
+  // Sin commit aprobado o sin datos del PR: se niega en vez de sacarlo a ciegas
+  const t6 = await newTask();
+  assert.equal((await api('POST', `tasks/${t6.id}/claim`, A)).status, 200);
+  assert.equal((await link(t6, { pr_url: 'https://github.com/o/r/pull/17', pr_draft: true })).status, 200);
+  assert.equal((await complete(t6)).status, 200);
+  const gh6 = fakeGh('ready-sha');
+  const nosha = wt(['ready', t6.id], { agent: A.agent_id, gh: gh6.file });
+  assert.equal(nosha.code, 2, nosha.out);
+  assert.match(nosha.out, /sin commit enlazado/);
+  assert.ok(!gh6.calls().some((c) => c.args[1] === 'ready'));
+  const gh7 = fakeGh('new'); // gh pr view falla
+  const blind = wt(['ready', t.id], { agent: A.agent_id, gh: gh7.file });
+  assert.equal(blind.code, 2, blind.out);
+  assert.match(blind.out, /No se pudo leer el PR/);
+  assert.ok(!gh7.calls().some((c) => c.args[1] === 'ready'));
+});
+
+test('Worktree ready: el commit aprobado es el entregado a revisión, no uno subido después', async () => {
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  assert.equal((await api('POST', `tasks/${t.id}/git`, { ...A, pr_url: 'https://github.com/o/r/pull/31', pr_draft: true, commit_sha: 'a'.repeat(40) })).status, 200);
+  const ev = { files_changed: ['README.md'], tests_run: ['npm test: ok'], summary: 'Entrega con commit enlazado para fijar lo revisado' };
+  assert.equal((await api('POST', `tasks/${t.id}/submit-review`, { ...A, evidence: ev })).status, 200);
+  // Commit nuevo durante la revisión: no es lo que se revisó
+  assert.equal((await api('POST', `tasks/${t.id}/git`, { ...A, commit_sha: 'e'.repeat(40) })).status, 200);
+  assert.equal((await action('update_task_status', { task_id: t.id, status: 'completada', client: 'web' })).status, 200);
+  const meta = await getMeta(t.id);
+  assert.equal(meta.pr_ready_sha, 'a'.repeat(40), JSON.stringify(meta));
+  process.env.AF_FAKE_HEAD = 'e'.repeat(40);
+  const gh = fakeGh('ready-sha');
+  const r = wt(['ready', t.id], { agent: A.agent_id, gh: gh.file });
+  delete process.env.AF_FAKE_HEAD;
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /commits que QA no aprobó/);
+  assert.ok(!gh.calls().some((c) => c.args[1] === 'ready'));
 });
 
 test('submit_for_review avisa del PR: rama sin PR o PR en borrador', async () => {
