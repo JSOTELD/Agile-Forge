@@ -6,7 +6,7 @@ avatar: "📡"
 description: "Multijugador, replicación, predicción, emparejamiento y servicios en línea con servidor autoritativo."
 specialty: "Netcode autoritativo, predicción y reconciliación, rollback, lobbies, matchmaking y antitrampas"
 agent: network-programmer
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: orange
 capabilities:

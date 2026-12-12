@@ -6,7 +6,7 @@ avatar: "🎥"
 description: "Animación 2D, títulos, transiciones y montaje de cinemáticas, tráilers e historias cortas."
 specialty: "Animación CSS/SVG, títulos, ritmo, montaje con ffmpeg, tráilers y formatos verticales"
 agent: motion-designer
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: cyan
 capabilities:

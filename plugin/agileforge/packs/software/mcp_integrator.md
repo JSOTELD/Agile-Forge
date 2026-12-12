@@ -6,7 +6,7 @@ avatar: "🔌"
 description: "Contratos end-to-end entre controladores REST, herramientas MCP (mcp-server/src/tools/), adaptadores SDK y plugins multi-host."
 specialty: "Paridad REST ↔ MCP, tipado Zod/TypeScript y compatibilidad Antigravity/Claude/Gemini"
 agent: mcp-integrator
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: purple
 capabilities:

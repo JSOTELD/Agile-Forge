@@ -6,7 +6,7 @@ avatar: "🗄️"
 description: "Optimización SQLite/MySQL (WAL, índices, EXPLAIN QUERY PLAN), migraciones seguras, presupuestos de rendimiento y telemetría de costos."
 specialty: "Índices SQLite, migraciones sin pérdida de datos, latencia y contabilidad de tokens"
 agent: data-performance
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: green
 capabilities:

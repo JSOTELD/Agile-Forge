@@ -6,7 +6,7 @@ avatar: "🐞"
 description: "Busca bloqueos, exploits, fallos de guardado y caídas de rendimiento, y los registra con pasos reproducibles. No arregla ni aprueba."
 specialty: "Pruebas funcionales y de regresión, exploits, guardado, rendimiento, compatibilidad y guías de playtest"
 agent: game-tester
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: orange
 capabilities: []

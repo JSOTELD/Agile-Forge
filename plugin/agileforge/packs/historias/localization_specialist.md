@@ -6,7 +6,7 @@ avatar: "🌐"
 description: "Traducción y adaptación cultural de textos, con glosario, variables intactas y longitud controlada."
 specialty: "Traducción, adaptación cultural, glosario, plurales ICU, subtítulos y pseudolocalización"
 agent: localization-specialist
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: blue
 capabilities:

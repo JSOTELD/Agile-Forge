@@ -6,7 +6,7 @@ avatar: "🎬"
 description: "Dirige la producción de la historia: premisa, escaleta, entregas y coherencia entre guion, imagen y voz."
 specialty: "Premisa, biblia de producción, escaleta, desglose por escenas y seguimiento de entregas"
 agent: story-producer
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: orange
 capabilities:

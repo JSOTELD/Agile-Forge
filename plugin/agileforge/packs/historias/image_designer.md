@@ -6,7 +6,7 @@ avatar: "🖼️"
 description: "Ilustraciones, portadas, iconos y piezas promocionales: composición, SVG y prompts para generadores de imagen."
 specialty: "Composición, color, ilustración SVG, portadas, iconos, piezas promocionales y prompts de imagen"
 agent: image-designer
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: purple
 capabilities:

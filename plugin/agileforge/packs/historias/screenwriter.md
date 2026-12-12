@@ -6,7 +6,7 @@ avatar: "✍️"
 description: "Guion de escenas, cinemáticas, cómics y vídeos con estructura, conflicto y ritmo claros."
 specialty: "Estructura dramática, escenas, guion literario (Fountain), cinemáticas, cómic y piezas cortas"
 agent: screenwriter
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: blue
 capabilities:

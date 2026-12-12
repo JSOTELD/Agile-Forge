@@ -173,7 +173,7 @@ test('M2b CLI: agents soporta --target=antigravity, --target=gemini y --target=a
     assert.equal(allRes.code, 0, allRes.out);
     const claudeFile = path.join(ws, '.claude', 'agents', 'auditor-gemini.md');
     assert.ok(fs.existsSync(claudeFile), '--target=all debe generar .claude/agents');
-    assert.match(fs.readFileSync(claudeFile, 'utf8'), /^model:\s*argon$/m, 'en target claude se conserva el modelo declarado');
+    assert.match(fs.readFileSync(claudeFile, 'utf8'), /^model:\s*inherit$/m, 'en target claude un nivel Gemini (argon) pasa a inherit: Claude Code no lo conoce');
     assert.match(fs.readFileSync(geminiAgent, 'utf8'), /^model:\s*gemini-4-argon$/m);
     assert.match(fs.readFileSync(antiSkill, 'utf8'), /<!-- generado por AgileForge/);
 

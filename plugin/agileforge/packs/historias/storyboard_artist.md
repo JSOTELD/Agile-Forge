@@ -6,7 +6,7 @@ avatar: "🎞️"
 description: "Convierte el guion en planos o viñetas: encuadre, acción, duración y transiciones."
 specialty: "Lista de planos, encuadre, continuidad visual, maquetación de cómic y animática"
 agent: storyboard-artist
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: orange
 capabilities:

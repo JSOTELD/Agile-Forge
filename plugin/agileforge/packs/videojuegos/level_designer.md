@@ -6,7 +6,7 @@ avatar: "🗺️"
 description: "Diseña niveles, encuentros, ritmo y guía del jugador, desde el blockout hasta la escena jugable."
 specialty: "Blockout, ritmo, encuentros, puzles, guía visual, tutoriales integrados y generación procedural"
 agent: level-designer
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: yellow
 capabilities:

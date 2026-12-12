@@ -6,7 +6,7 @@ avatar: "🎮"
 description: "Programa mecánicas, controles, cámara, físicas, combate e interacción según el documento de diseño."
 specialty: "C#, C++, GDScript y TypeScript; input, cámara, física, máquinas de estados y game feel"
 agent: gameplay-programmer
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: green
 capabilities:

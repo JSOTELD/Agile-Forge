@@ -6,7 +6,7 @@ avatar: "🌈"
 description: "Shaders, iluminación, posproceso y optimización de GPU dentro del presupuesto de cada plataforma."
 specialty: "HLSL, GLSL, WGSL y shader graphs; pipelines de render, batching, LOD, culling y perfilado de GPU"
 agent: graphics-programmer
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: cyan
 capabilities:

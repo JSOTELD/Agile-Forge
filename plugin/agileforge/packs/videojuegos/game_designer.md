@@ -6,7 +6,7 @@ avatar: "🎲"
 description: "Define el bucle de juego, las mecánicas, la progresión y la economía, y las documenta en un GDD verificable."
 specialty: "Core loop, reglas y controles, curvas de dificultad, economía y balance con datos"
 agent: game-designer
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: purple
 capabilities:

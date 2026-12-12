@@ -6,7 +6,7 @@ avatar: "🖌️"
 description: "Une arte y código: importación de assets, animación, partículas, materiales y guía de estilo visual."
 specialty: "Pipeline de assets 2D/3D, rigs y animación, VFX, atlas, compresión de texturas y herramientas de editor"
 agent: technical-artist
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: purple
 capabilities:

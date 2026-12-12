@@ -303,6 +303,10 @@ function renderAgent(array $r, string $prefix, string $target = 'claude'): strin
             'flash'    => 'gemini-3.8-flash',
         ];
         $rawModel = $aliasMap[strtolower($rawModel)] ?? $rawModel;
+    } elseif (in_array(strtolower($rawModel), ['argon', 'hydrogen', 'flash'], true) || stripos($rawModel, 'gemini-') === 0) {
+        // Claude Code no conoce los niveles ni los IDs de Gemini: el subagente hereda el modelo de la sesión.
+        // El nivel declarado sigue valiendo para el motor web (DatabaseCatalogSeeds) y para --target=gemini.
+        $rawModel = 'inherit';
     }
 
     $lines = ['---', 'name: ' . str_replace('_', '-', $r['id'])];

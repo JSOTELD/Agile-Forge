@@ -6,7 +6,7 @@ avatar: "🧭"
 description: "HUD, menús, opciones, inventarios y accesibilidad con mando, teclado, ratón y pantalla táctil."
 specialty: "HUD, menús, navegación con mando, reasignación de controles, escalado y accesibilidad en juegos"
 agent: game-ui-programmer
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: green
 capabilities:

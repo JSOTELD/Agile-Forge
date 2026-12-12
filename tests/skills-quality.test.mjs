@@ -29,6 +29,15 @@ function frontmatter(src) {
   return out;
 }
 
+// Las exentas (importadas upstream) no siguen el formato AgileForge, pero sí el límite de
+// líneas: el detalle va en references/ (progressive disclosure).
+for (const id of EXEMPT) {
+  test(`skill exenta ${id}: SKILL.md cabe en ${MAX_LINES} líneas`, () => {
+    const lines = read(id).split('\n').length;
+    assert.ok(lines <= MAX_LINES, `${lines} líneas (máximo ${MAX_LINES})`);
+  });
+}
+
 test('hay skills auditadas', () => {
   assert.ok(audited.length > 0, 'ninguna skill tiene la marca af-audit');
 });

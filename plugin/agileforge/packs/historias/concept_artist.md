@@ -6,7 +6,7 @@ avatar: "🎨"
 description: "Desarrollo visual de personajes, entornos y objetos: siluetas, paletas, referencias y fichas de modelo."
 specialty: "Guía de estilo visual, siluetas, paletas, fichas de modelo, entornos y tablero de referencias"
 agent: concept-artist
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: yellow
 capabilities:

@@ -6,7 +6,7 @@ avatar: "👾"
 description: "Comportamiento de enemigos y NPC: navegación, percepción, toma de decisiones y dificultad adaptable."
 specialty: "Árboles de comportamiento, FSM, utility AI, GOAP, navmesh, A* y comportamiento de grupos"
 agent: game-ai-programmer
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: red
 capabilities:

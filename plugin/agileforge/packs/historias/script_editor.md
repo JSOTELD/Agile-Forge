@@ -6,7 +6,7 @@ avatar: "🔎"
 description: "Revisa continuidad, ritmo, estilo y ortografía, y señala cada problema con su escena."
 specialty: "Edición de estructura, continuidad, guía de estilo, corrección ortográfica y lectura sensible"
 agent: script-editor
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: red
 capabilities:
