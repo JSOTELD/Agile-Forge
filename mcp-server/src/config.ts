@@ -4,6 +4,7 @@
  * desde el proyecto y el cwd (máx. 6 niveles), 4) ~/.agileforge/config.json, 5) valor por defecto.
  * Un valor vacío o con "${" sin expandir cuenta como ausente. El token nunca se imprime.
  */
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -50,6 +51,8 @@ export interface Config {
   client: string;
   /** Identidad del agente concreto (varios directores del mismo rol en paralelo). */
   agentId: string;
+  /** Clave secreta del agente: el servidor la exige junto al agent_id (nadie más puede usar ese id). */
+  agentKey: string;
   engineTools: boolean;
   toolsets: Set<string> | null;
   toolsetsRaw: string;
@@ -221,7 +224,7 @@ export function loadConfig(mode: Mode): Config {
     tokenOrigin: token ? tokenOrigin : 'no configurado',
     tokenKind,
     client: clean(env.AGILEFORGE_CLIENT) || 'claude-code',
-    agentId: agentIdFrom(clean(env.AGILEFORGE_AGENT_ID), clean(env.AGILEFORGE_CLIENT) || 'claude-code'),
+    ...agentIdentity(clean(env.AGILEFORGE_AGENT_ID), clean(env.AGILEFORGE_CLIENT) || 'claude-code', clean(env.AGILEFORGE_AGENT_KEY)),
     engineTools: clean(env.AGILEFORGE_ENGINE_TOOLS).toLowerCase() === 'on',
     toolsets,
     toolsetsRaw: toolsets ? [...toolsets].sort().join(',') : 'all',
@@ -236,6 +239,61 @@ export function agentIdFrom(raw: string, client: string): string {
   if (/^[A-Za-z0-9._:@/-]{1,120}$/.test(raw)) return raw;
   const base = client.replace(/[^A-Za-z0-9._:@/-]/g, '').slice(0, 60) || 'agente';
   return `${base}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const AGENT_FILE_TTL_MS = 7 * 24 * 3600 * 1000;
+const newAgentKey = (): string => crypto.randomBytes(32).toString('hex');
+const validKey = (k: unknown): k is string => typeof k === 'string' && k.length >= 16 && k.length <= 200;
+
+/** Carpeta donde se guarda la identidad de cada agente (~/.agileforge/agents o AGILEFORGE_AGENT_DIR). */
+function agentDir(): string {
+  return clean(process.env.AGILEFORGE_AGENT_DIR) || path.join(os.homedir(), '.agileforge', 'agents');
+}
+
+function readIdentity(file: string): { agent_id?: unknown; agent_key?: unknown } | null {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Borra identidades sin uso desde hace más de 7 días (las de procesos que ya no existen). */
+function pruneIdentities(dir: string): void {
+  try {
+    const now = Date.now();
+    for (const name of fs.readdirSync(dir)) {
+      const file = path.join(dir, name);
+      if (name.endsWith('.json') && now - fs.statSync(file).mtimeMs > AGENT_FILE_TTL_MS) fs.unlinkSync(file);
+    }
+  } catch (e) {
+    process.stderr.write(`AgileForge: no se pudieron limpiar identidades viejas en ${dir}: ${(e as Error).message}\n`);
+  }
+}
+
+/**
+ * Identidad del agente (agent_id + clave secreta), persistida en disco para que reiniciar el servidor MCP
+ * no cambie de agente ni pierda el lock de la historia que tenía:
+ * - con AGILEFORGE_AGENT_ID, la clave se guarda por ese id;
+ * - sin él, por cliente y proceso padre (la sesión de Claude Code / Gemini CLI que lanza el MCP).
+ * AGILEFORGE_AGENT_KEY fija la clave a mano. Si el disco falla, la identidad vive solo en memoria.
+ */
+export function agentIdentity(rawId: string, client: string, rawKey = ''): { agentId: string; agentKey: string } {
+  const dir = agentDir();
+  const explicit = /^[A-Za-z0-9._:@/-]{1,120}$/.test(rawId);
+  const slug = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
+  const file = path.join(dir, explicit ? `id-${slug(rawId)}.json` : `${slug(client)}-${process.ppid}.json`);
+  const saved = readIdentity(file);
+  const agentId = explicit ? rawId : (typeof saved?.agent_id === 'string' && agentIdFrom(saved.agent_id, client) === saved.agent_id ? saved.agent_id : agentIdFrom('', client));
+  const agentKey = validKey(rawKey) ? rawKey : (validKey(saved?.agent_key) && (explicit || saved?.agent_id === agentId) ? saved.agent_key : newAgentKey());
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    pruneIdentities(dir);
+    fs.writeFileSync(file, JSON.stringify({ agent_id: agentId, agent_key: agentKey }), { mode: 0o600 });
+  } catch (e) {
+    process.stderr.write(`AgileForge: no se pudo guardar la identidad del agente en ${file}: ${(e as Error).message}. Al reiniciar será otro agente.\n`);
+  }
+  return { agentId, agentKey };
 }
 
 /** Modo pedido por AGILEFORGE_MODE (el bundle completo puede degradarse a lector, nunca al revés). */

@@ -570,21 +570,111 @@ class Bootstrap
         return $v;
     }
 
-    /** agent_id del cuerpo JSON o, si no viene, de la cabecera X-AgileForge-Agent. Null si el cliente no lo declara. */
+    /** Clave del agente que llegó en el cuerpo (agent_key); la cabecera X-AgileForge-Agent-Key tiene prioridad. */
+    private static ?string $agentKey = null;
+
+    /** agent_id cuya clave ya se comprobó en esta petición (la comprobación se hace una sola vez). */
+    private static ?string $verifiedAgent = null;
+
+    /**
+     * agent_id del cuerpo JSON o, si no viene, de la cabecera X-AgileForge-Agent. Null si el cliente no lo declara.
+     * Un agent_id no se cree por declararlo: debe venir con su clave (ver verifyAgentKey). El panel web no la necesita.
+     */
     public static function agentId(): ?string
     {
-        return self::$agentId ?? self::normalizeAgentId($_SERVER['HTTP_X_AGILEFORGE_AGENT'] ?? null);
+        $id = self::$agentId ?? self::normalizeAgentId($_SERVER['HTTP_X_AGILEFORGE_AGENT'] ?? null);
+        if ($id === null || self::$verifiedAgent === $id || self::isWebClient()) {
+            return $id;
+        }
+        self::verifyAgentKey($id);
+        self::$verifiedAgent = $id;
+        return $id;
     }
 
-    /** Degrada client "web" a "api" si la petición no demuestra venir del panel, y recoge el agent_id del cuerpo. */
+    /**
+     * Cómo ve un lector el agent_id de otro: el panel web y el propio agente lo ven tal cual; otro agente solo
+     * ve que la historia la tiene "otro agente" (así nadie aprende identidades ajenas leyendo el tablero).
+     */
+    public static function visibleAgent(?string $agent): ?string
+    {
+        $agent = trim((string)$agent);
+        if ($agent === '') {
+            return null;
+        }
+        if (self::isWebClient() || self::agentId() === $agent) {
+            return $agent;
+        }
+        return 'otro-agente';
+    }
+
+    /** Aplica visibleAgent a una historia completa: lock, autor del plan y agent_id de sus eventos. */
+    public static function maskTaskAgents(array $task): array
+    {
+        if (self::isWebClient()) {
+            return $task;
+        }
+        if (array_key_exists('locked_agent', $task)) {
+            $task['locked_agent'] = self::visibleAgent($task['locked_agent']);
+        }
+        if (is_array($task['plan'] ?? null) && isset($task['plan']['submitted_agent'])) {
+            $task['plan']['submitted_agent'] = self::visibleAgent($task['plan']['submitted_agent']);
+        }
+        if (is_array($task['events'] ?? null)) {
+            foreach ($task['events'] as $i => $ev) {
+                $p = json_decode((string)($ev['payload_json'] ?? ''), true);
+                if (is_array($p) && isset($p['agent_id'])) {
+                    $p['agent_id'] = self::visibleAgent((string)$p['agent_id']);
+                    $task['events'][$i]['payload_json'] = json_encode($p, JSON_UNESCAPED_UNICODE);
+                }
+            }
+        }
+        return $task;
+    }
+
+    /**
+     * Autentica el agent_id con su clave (TOFU): el primer uso de un agent_id registra el hash de su clave y,
+     * desde entonces, solo quien tenga esa clave puede actuar como ese agente. Así otro director no puede
+     * declarar el agent_id ajeno para heredar su lock, aprobar su plan o entregar su historia.
+     */
+    private static function verifyAgentKey(string $id): void
+    {
+        $key = trim((string)($_SERVER['HTTP_X_AGILEFORGE_AGENT_KEY'] ?? self::$agentKey ?? ''));
+        if (strlen($key) < 16 || strlen($key) > 200) {
+            self::fail("Falta la clave del agente '{$id}' (cabecera X-AgileForge-Agent-Key o agent_key, 16-200 caracteres). Sin ella el agent_id no se acepta.", 401);
+        }
+        $hash = hash('sha256', $key);
+        $pdo = Database::getPdo();
+        $ins = $pdo->prepare("INSERT OR IGNORE INTO agent_keys (agent_id, key_hash) VALUES (?, ?)");
+        $ins->execute([$id, $hash]);
+        if ($ins->rowCount() > 0) {
+            return;
+        }
+        $sel = $pdo->prepare("SELECT key_hash FROM agent_keys WHERE agent_id = ?");
+        $sel->execute([$id]);
+        $stored = (string)$sel->fetchColumn();
+        $sel->closeCursor();
+        if (!hash_equals($stored, $hash)) {
+            self::fail("El agent_id '{$id}' ya pertenece a otro agente (la clave no coincide). Usa tu propio AGILEFORGE_AGENT_ID.", 403);
+        }
+    }
+
+    /**
+     * Degrada client "web" a "api" si la petición no demuestra venir del panel, recoge el agent_id del cuerpo
+     * y autentica al agente antes de que el controlador abra ninguna transacción.
+     */
     public static function sanitizeClient(array $input): array
     {
         if (array_key_exists('agent_id', $input)) {
             self::$agentId = self::normalizeAgentId($input['agent_id']);
         }
+        if (array_key_exists('agent_key', $input)) {
+            self::$agentKey = is_string($input['agent_key']) ? $input['agent_key'] : null;
+            unset($input['agent_key']);
+        }
         if (isset($input['client']) && strtolower(trim((string)$input['client'])) === 'web' && !self::isWebClient()) {
             $input['client'] = 'api';
         }
+        self::agentId();
         return $input;
     }
 

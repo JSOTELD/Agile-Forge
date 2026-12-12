@@ -389,6 +389,13 @@ class Database
 
         CREATE INDEX IF NOT EXISTS idx_file_leases_expires
         ON file_leases(expires_at);
+
+        -- Identidad de agentes: hash de la clave con que se registró cada agent_id (primer uso)
+        CREATE TABLE IF NOT EXISTS agent_keys (
+            agent_id TEXT PRIMARY KEY,
+            key_hash TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
 SQL;
 
         $pdo->exec($sql);

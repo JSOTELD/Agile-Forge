@@ -336,7 +336,9 @@ test('MCP P2/P3: Plan Gate, import_prd, link_git, report_usage, structuredConten
     const [t0, t1] = batch.structuredContent.tasks;
     assert.deepEqual(t1.depends_on, [t0.id]);
 
-    // 2. Plan Approval Gate: submit_plan -> approve_plan
+    // 2. Plan Approval Gate: claim_task -> submit_plan -> approve_plan (sin lock vigente no hay plan)
+    const claimed = await mcp.call('claim_task', { task_id: t0.id, role_key: 'backend_architect' });
+    assert.equal(claimed.isError, false, claimed.text);
     const planSub = await mcp.call('submit_plan', {
       task_id: t0.id,
       role_key: 'backend_architect',

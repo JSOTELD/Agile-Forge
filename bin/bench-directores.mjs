@@ -77,6 +77,10 @@ let lockedErrors = 0;
 async function api(method, route, body, web = false) {
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` };
   if (web) headers['X-AgileForge-Web-Proof'] = WEB_PROOF;
+  // Cada director se autentica con la clave de su agent_id (el servidor no acepta un agent_id sin clave)
+  if (!web && typeof body?.agent_id === 'string') {
+    headers['X-AgileForge-Agent-Key'] = createHmac('sha256', TOKEN).update(`agent:${body.agent_id}`).digest('hex');
+  }
   const t0 = performance.now();
   const res = await fetch(`${BASE}/api/${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
@@ -236,9 +240,12 @@ try {
   {
     const id = await newTask(ROLE);
     await api('POST', `tasks/${id}/claim`, who(agents[1]));
-    const t = await api('GET', `tasks/${id}`);
+    // El panel web (humano) ve el agent_id; otro director no lo aprende leyendo el tablero
+    const t = await api('GET', `tasks/${id}`, undefined, true);
     const task = t.json?.task ?? t.json;
-    const visible = JSON.stringify(task ?? {}).includes(agents[1].agent_id);
+    const anon = await api('GET', `tasks/${id}`);
+    const visible = JSON.stringify(task ?? {}).includes(agents[1].agent_id)
+      && !JSON.stringify(anon.json ?? {}).includes(agents[1].agent_id);
     record('S5_visibilidad', 'El tablero muestra qué agente concreto tiene la historia', 1, visible ? 0 : 1);
   }
 } catch (e) {

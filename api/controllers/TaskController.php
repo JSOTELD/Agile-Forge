@@ -59,6 +59,7 @@ class TaskController
             Bootstrap::jsonResponse(['success' => true, 'count' => count($tasks), 'tasks' => $tasks], 200, false);
         }
         $tasks = $this->repo->getTasks($filters);
+        $tasks = array_map([Bootstrap::class, 'maskTaskAgents'], $tasks);
         Bootstrap::jsonResponse(['success' => true, 'count' => count($tasks), 'tasks' => $tasks]);
     }
 
@@ -68,7 +69,7 @@ class TaskController
         if (!$task) {
             Bootstrap::jsonResponse(['error' => 'Historia de usuario no encontrada'], 404);
         }
-        Bootstrap::jsonResponse(['success' => true, 'task' => $task]);
+        Bootstrap::jsonResponse(['success' => true, 'task' => Bootstrap::maskTaskAgents($task)]);
     }
 
     public function create(array $input): void
@@ -121,7 +122,7 @@ class TaskController
         // Bug 1: LOCKS (solo el rol dueño del lock vigente o la web pueden editarla)
         $actorRole = trim((string)($input['role'] ?? $input['role_key'] ?? ''));
         if ($client !== 'web' && !empty($task['locked_by'])) {
-            $lockedAt = Repository::utcTimestamp($task['locked_at'] ?? null) ?? time();
+            $lockedAt = Repository::utcTimestamp($task['locked_at'] ?? null) ?? 0;
             if ((time() - $lockedAt) < 1800) {
                 if ($actorRole === '' || $actorRole !== $task['locked_by']) {
                     Bootstrap::fail("La historia está bloqueada por el rol: {$task['locked_by']}", 409);
@@ -393,7 +394,7 @@ class TaskController
 
         $agentId = Bootstrap::agentId();
         $result = Database::transaction(function (PDO $pdo) use ($id, $evidence, $roleKey, $summary, $client, $agentId) {
-            $stmt = $pdo->prepare("SELECT status, locked_by, locked_agent FROM tasks WHERE id = ?");
+            $stmt = $pdo->prepare("SELECT id, status, locked_by, locked_at, locked_agent, plan_json FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $row = $stmt->fetch();
             $stmt->closeCursor();
@@ -409,10 +410,15 @@ class TaskController
                     ? "Nadie tiene el lock de esta historia: tómala con claim_task antes de entregarla (rol indicado: '{$roleKey}')."
                     : "Solo el rol que tiene el lock ('{$locker}') puede entregar esta historia (rol indicado: '{$roleKey}').", 'code' => 403];
             }
-            // Con varios directores del mismo rol, entrega solo el agente que la tomó
-            $holder = trim((string)($row['locked_agent'] ?? ''));
-            if ($holder !== '' && $client !== 'web' && $agentId !== $holder) {
-                return ['error' => "La historia la tiene otro agente del rol {$locker}. Solo ese agente puede entregarla.", 'code' => 409];
+            // Entrega solo el agente que tiene el lock vigente (no uno vencido, ajeno o sin agente)
+            if (($err = Repository::requireLiveLock($row, $roleKey, $agentId, $client)) !== null) {
+                return ['error' => $err, 'code' => 409];
+            }
+            // Plan Approval Gate: si la historia tiene plan, debe estar aprobado antes de entregar
+            $plan = json_decode((string)($row['plan_json'] ?? 'null'), true);
+            if ($client !== 'web' && is_array($plan) && !empty($plan['summary']) && ($plan['status'] ?? 'pending') !== 'approved') {
+                $st = (string)($plan['status'] ?? 'pending');
+                return ['error' => "El plan de la historia {$id} está '{$st}': debe aprobarse (approve_plan) antes de entregarla a revisión.", 'code' => 409];
             }
 
             $pdo->prepare("UPDATE tasks SET status = 'revision', review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")

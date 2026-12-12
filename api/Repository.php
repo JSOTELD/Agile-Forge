@@ -397,15 +397,25 @@ class Repository
                 }
                 // Empezar una historia sin lock salta dependencias y capacidades: eso solo lo hace claim_task
                 $lockLive = trim((string)($lock['locked_by'] ?? '')) !== ''
-                    && (time() - (self::utcTimestamp($lock['locked_at'] ?? null) ?? time())) < 1800;
+                    && (time() - (self::utcTimestamp($lock['locked_at'] ?? null) ?? 0)) < 1800;
                 if ($status === 'en_progreso' && $lock['status'] !== 'en_progreso' && !$lockLive) {
                     return ['success' => false, 'error' => "Nadie tiene el lock de la historia {$id}: tómala con claim_task (o claim_next_task), que comprueba dependencias y capacidades.", 'code' => 409];
                 }
             }
             // ADR-004: el lock se libera al pasar a completada o backlog
             $release = in_array($status, ['completada', 'backlog'], true) ? ', locked_by = NULL, locked_agent = NULL, locked_at = NULL' : '';
-            $stmt = $pdo->prepare("UPDATE tasks SET status = ?{$release}, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
-            $stmt->execute([$status, $id]);
+            if ($client !== 'web') {
+                // Escritura condicionada a lo leído: si el estado o el lock cambiaron entre la lectura y aquí, no se pisa
+                $stmt = $pdo->prepare("UPDATE tasks SET status = ?{$release}, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND status = ? AND IFNULL(locked_by, '') = ? AND IFNULL(locked_agent, '') = ?");
+                $stmt->execute([$status, $id, $lock['status'], (string)($lock['locked_by'] ?? ''), (string)($lock['locked_agent'] ?? '')]);
+                if ($stmt->rowCount() === 0) {
+                    return ['success' => false, 'error' => "La historia {$id} cambió mientras se actualizaba: vuelve a leerla e inténtalo de nuevo.", 'code' => 409];
+                }
+            } else {
+                $stmt = $pdo->prepare("UPDATE tasks SET status = ?{$release}, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+                $stmt->execute([$status, $id]);
+            }
             if (in_array($status, ['completada', 'backlog'], true)) {
                 $pdo->prepare("DELETE FROM file_leases WHERE task_id = ?")->execute([$id]);
             }
@@ -442,6 +452,10 @@ class Repository
     {
         if (!$this->roleExists($roleKey)) {
             return ['success' => false, 'error' => "El rol '{$roleKey}' no existe", 'code' => 422];
+        }
+        // Un lock sin agente no se puede atribuir ni proteger frente a otros directores del rol
+        if ($client !== 'web' && ($agentId === null || $agentId === '')) {
+            return ['success' => false, 'error' => 'Para tomar historias el agente debe identificarse: envía agent_id (o la cabecera X-AgileForge-Agent) con su clave.', 'code' => 422];
         }
 
         return Database::transaction(function (PDO $pdo) use ($id, $roleKey, $client, $agentId) {
@@ -536,6 +550,10 @@ class Repository
     {
         if (!$this->roleExists($roleKey)) {
             return ['success' => false, 'error' => "El rol '{$roleKey}' no existe", 'code' => 422];
+        }
+        // Un lock sin agente no se puede atribuir ni proteger frente a otros directores del rol
+        if ($client !== 'web' && ($agentId === null || $agentId === '')) {
+            return ['success' => false, 'error' => 'Para tomar historias el agente debe identificarse: envía agent_id (o la cabecera X-AgileForge-Agent) con su clave.', 'code' => 422];
         }
         return Database::transaction(function (PDO $pdo) use ($projectId, $roleKey, $client, $agentId) {
             $next = $this->getNextUnblockedTask($projectId, $roleKey);

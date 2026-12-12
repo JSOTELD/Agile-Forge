@@ -6,21 +6,23 @@ import { api, action, newTask } from './helpers.mjs';
 const PLAN = { summary: 'Plan de contrato para la puerta de aprobación', steps: ['a'], files_to_touch: ['x.php'], risks: [] };
 
 test('Plan: el autor no se aprueba a sí mismo, un rol sin capacidad no revisa y un plan ya revisado no se re-dictamina', async () => {
-  const t = await newTask();
-  const sub = await api('POST', `tasks/${t.id}/plan`, { ...PLAN, role_key: 'lead_architect', client: 'claude-code' });
+  const t = await newTask({ assigned_to: 'lead_architect' });
+  const author = { role_key: 'lead_architect', client: 'claude-code', agent_id: 'plan-lead' };
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, author)).status, 200);
+  const sub = await api('POST', `tasks/${t.id}/plan`, { ...PLAN, ...author });
   assert.equal(sub.status, 200, sub.text);
 
-  const self = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'lead_architect', client: 'claude-code' });
+  const self = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'lead_architect', client: 'claude-code', agent_id: 'plan-lead' });
   assert.equal(self.status, 403, self.text);
 
-  const noCap = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'backend_architect', client: 'claude-code' });
+  const noCap = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'backend_architect', client: 'claude-code', agent_id: 'plan-be' });
   assert.equal(noCap.status, 403, noCap.text);
 
-  const ok = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'claude-code' });
+  const ok = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'claude-code', agent_id: 'plan-qa' });
   assert.equal(ok.status, 200, ok.text);
   assert.equal(ok.json.plan.status, 'approved');
 
-  const again = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'request_changes', reviewer_role: 'qa_security_guard', client: 'claude-code' });
+  const again = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'request_changes', reviewer_role: 'qa_security_guard', client: 'claude-code', agent_id: 'plan-qa' });
   assert.equal(again.status, 409, again.text);
 });
 
@@ -139,7 +141,8 @@ test('update_task tampoco empieza una historia sin claim y el 409 no revela el a
 });
 
 test('Plan: el mismo agente no se aprueba cambiando de rol', async () => {
-  const t = await newTask();
+  const t = await newTask({ assigned_to: 'lead_architect' });
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, { role_key: 'lead_architect', client: 'claude-code', agent_id: 'tribunal-P' })).status, 200);
   const sub = await api('POST', `tasks/${t.id}/plan`, { ...PLAN, role_key: 'lead_architect', client: 'claude-code', agent_id: 'tribunal-P' });
   assert.equal(sub.status, 200, sub.text);
   const same = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'claude-code', agent_id: 'tribunal-P' });

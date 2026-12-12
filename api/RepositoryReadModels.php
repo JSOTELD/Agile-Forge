@@ -74,7 +74,7 @@ trait RepositoryReadModels
                 'priority'     => $r['priority'],
                 'locked_by'    => ($r['locked_by'] ?? '') !== '' ? $r['locked_by'] : null,
                 'locked_at'    => self::iso($r['locked_at'] ?? null),
-                'locked_agent' => ($r['locked_agent'] ?? '') !== '' ? $r['locked_agent'] : null,
+                'locked_agent' => Bootstrap::visibleAgent($r['locked_agent'] ?? null),
                 'updated_at'   => self::iso($r['updated_at'] ?? null),
             ];
             if (!empty($deps)) {

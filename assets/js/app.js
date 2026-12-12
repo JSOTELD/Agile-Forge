@@ -991,6 +991,24 @@ window.toggleLanguage = toggleLanguage;
 window.renderPluginNotice = renderPluginNotice;
 window.setLanguage = setLanguage;
 
+/**
+ * ¿Debe saltarse el auto-refresco del tablero? Sí si la pestaña está oculta, no es el tablero o el usuario
+ * está en medio de algo: escribiendo, con foco en una tarjeta, con un modal abierto o con el chat desplegado.
+ * Función pura sobre el documento (la prueba tests/refresco.test.mjs la ejecuta con un DOM simulado).
+ */
+function boardRefreshBlocked(doc, tab) {
+    if (doc.hidden || tab !== 'kanban') return true;
+    const el = doc.activeElement;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
+    // Foco de teclado en una tarjeta o sus botones: re-renderizar lo perdería
+    if (el && el.closest && el.closest('.kanban-card')) return true;
+    // Los modales de index.php son <div id="…-modal" class="… hidden">; el chat es un cajón deslizante
+    if (doc.querySelector('dialog[open], [role="dialog"]:not(.hidden), [id$="-modal"]:not(.hidden)')) return true;
+    const drawer = doc.getElementById('chat-drawer');
+    if (drawer && !drawer.classList.contains('translate-x-full')) return true;
+    return false;
+}
+
 // -------------------------------------------------------------
 // 6. INICIALIZACIÓN AL CARGAR EL DOM
 // -------------------------------------------------------------
@@ -1048,15 +1066,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // No interrumpe: solo con la pestaña visible, en el tablero, sin modales abiertos ni foco en un campo.
     let boardRefreshing = false;
     setInterval(async () => {
-        if (boardRefreshing || document.hidden || currentTab !== 'kanban') return;
-        const el = document.activeElement;
-        if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
-        // Foco de teclado en una tarjeta o sus botones: re-renderizar lo perdería
-        if (el && el.closest && el.closest('.kanban-card')) return;
-        // Los modales de index.php son <div id="…-modal" class="… hidden">; el chat es un cajón deslizante
-        if (document.querySelector('dialog[open], [role="dialog"]:not(.hidden), [id$="-modal"]:not(.hidden)')) return;
-        const drawer = document.getElementById('chat-drawer');
-        if (drawer && !drawer.classList.contains('translate-x-full')) return;
+        if (boardRefreshing || boardRefreshBlocked(document, currentTab)) return;
         boardRefreshing = true;
         try {
             await fetchTeamData({ silent: true });

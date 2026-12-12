@@ -301,6 +301,25 @@ class BoardService
             if (in_array($id, $dependsOn, true)) {
                 throw new InvalidArgumentException("La historia '{$id}' no puede depender de sí misma");
             }
+            // Una dependencia debe existir y ser del mismo proyecto: si no, nunca bloquearía y la historia
+            // podría tomarse antes de tiempo (claim_task solo mira las dependencias que encuentra)
+            if ($dependsOn) {
+                $ph = implode(',', array_fill(0, count($dependsOn), '?'));
+                $dq = $pdo->prepare("SELECT id, COALESCE(NULLIF(project_id, ''), 'default') AS pid FROM tasks WHERE id IN ({$ph})");
+                $dq->execute($dependsOn);
+                $found = [];
+                foreach ($dq->fetchAll() as $dr) {
+                    $found[(string)$dr['id']] = (string)$dr['pid'];
+                }
+                foreach ($dependsOn as $dep) {
+                    if (!isset($found[$dep])) {
+                        throw new InvalidArgumentException("La dependencia '{$dep}' no existe");
+                    }
+                    if ($found[$dep] !== $projectId) {
+                        throw new InvalidArgumentException("La dependencia '{$dep}' es del proyecto '{$found[$dep]}', no de '{$projectId}': las dependencias deben ser del mismo proyecto");
+                    }
+                }
+            }
             if ($prompt === '') {
                 $prompt = $this->missionPrompt($id, $title, $matched, $userStory, $dod, $description, $skills);
             }
@@ -407,7 +426,7 @@ class BoardService
             if ($st === 'en_progreso' && $client !== 'web') {
                 // Igual que update_task_status: empezar sin lock vigente salta dependencias y capacidades
                 $live = trim((string)($task['locked_by'] ?? '')) !== ''
-                    && (time() - (Repository::utcTimestamp($task['locked_at'] ?? null) ?? time())) < 1800;
+                    && (time() - (Repository::utcTimestamp($task['locked_at'] ?? null) ?? 0)) < 1800;
                 if (!$live) {
                     throw new InvalidArgumentException("Nadie tiene el lock de la historia {$id}: tómala con claim_task (o claim_next_task), que comprueba dependencias y capacidades.");
                 }
@@ -430,11 +449,18 @@ class BoardService
         Database::transaction(function (PDO $pdo) use ($id, $set, $params, $changes, $client, $actor) {
             if ($client !== 'web') {
                 // Re-chequeo dentro de la transacción: otro director pudo tomar la historia entre la lectura y el UPDATE
-                $st = $pdo->prepare("SELECT locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
+                $st = $pdo->prepare("SELECT id, status, locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
                 $st->execute([$id]);
                 $now = $st->fetch() ?: [];
                 $st->closeCursor();
                 if (($err = Repository::lockConflict($now, (string)$actor, Bootstrap::agentId(), $client)) !== null) {
+                    throw new InvalidArgumentException($err);
+                }
+                // Historia en curso: reasignarla, repriorizarla o empezarla solo lo hace el agente con su lock vigente
+                $inFlight = in_array((string)($now['status'] ?? ''), ['en_progreso', 'revision'], true);
+                $sensitive = isset($changes['assigned_to']) || isset($changes['priority']);
+                if ((($inFlight && $sensitive) || ($changes['status'] ?? null) === 'en_progreso')
+                    && ($err = Repository::requireLiveLock($now, (string)$actor, Bootstrap::agentId(), $client)) !== null) {
                     throw new InvalidArgumentException($err);
                 }
             }

@@ -163,7 +163,9 @@ Each agent has its own model and effort, so the expensive model is used only whe
 - Use `claim_next_task` instead of `get_next_task` + `claim_task`: it picks and locks the next unblocked story in one transaction, so two directors never get the same story.
 - A story only starts through `claim_task` / `claim_next_task` (dependencies and capabilities are checked there). `update_task_status(en_progreso)` and `heartbeat_task` on an unlocked story return 409.
 - A lock older than 30 minutes expires: the story goes back to the `claim_next_task` queue and the board shows the lock as expired.
-- `agent_id` is a declared identity, not an authenticated one: it prevents accidents between cooperating directors, not a malicious agent on the same token.
+- `agent_id` is authenticated by a per-agent key (`X-AgileForge-Agent-Key`). The first use of an id registers the key's hash; after that, a request with that id and another key gets 403, and one without a key gets 401. The MCP server creates the key and keeps it in `~/.agileforge/agents` (or `AGILEFORGE_AGENT_DIR`, file mode 0600), so a restarted director keeps its identity and its lock. `AGILEFORGE_AGENT_KEY` sets the key by hand.
+- Claiming a story requires an identity (422 without one). Plans, file leases and submissions require the caller's own live lock; a plan must be approved by a different agent, and a story with an unapproved plan cannot be submitted (409).
+- Other agents see a lock held by someone else as `otro-agente`; only the web panel and the holder see the real id.
 
 Two directors of the same role, side by side (one MCP entry per director, each with its own id):
 

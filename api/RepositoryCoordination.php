@@ -190,7 +190,8 @@ trait RepositoryCoordination
         if (empty($task['locked_by'])) {
             return null;
         }
-        $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
+        // Sin fecha de lock no hay forma de saber cuándo vence: se trata como vencido (no bloquea para siempre)
+        $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? 0;
         if ((time() - $lockedAt) >= 1800) {
             return null;
         }
@@ -204,9 +205,44 @@ trait RepositoryCoordination
                 . ($roleKey === '' ? ' Si eres el agente que la tomó, indica role_key.' : '');
         }
         $holder = trim((string)($task['locked_agent'] ?? ''));
-        if ($holder !== '' && $client !== 'web' && $agentId !== $holder) {
+        if ($client === 'web') {
+            return null;
+        }
+        // Un lock sin agente (de antes de exigir agent_id) no es un comodín para cualquier agente del rol
+        if ($holder === '') {
+            return "La historia tiene un lock del rol {$task['locked_by']} sin agente registrado." . $hint;
+        }
+        if ($agentId !== $holder) {
             return "La historia está bloqueada por otro agente del rol {$task['locked_by']}." . $hint
                 . ' Si eres ese mismo director tras reiniciar, fija AGILEFORGE_AGENT_ID para conservar tu identidad.';
+        }
+        return null;
+    }
+
+    /**
+     * Para trabajar sobre una historia (reservar archivos, enviar plan, entregar) un agente necesita el lock
+     * vigente de su rol y a su nombre. Devuelve el error a mostrar o null si puede seguir. El panel web no lo necesita.
+     */
+    public static function requireLiveLock(array $task, string $roleKey, ?string $agentId, string $client): ?string
+    {
+        if ($client === 'web') {
+            return null;
+        }
+        $id = (string)($task['id'] ?? '');
+        $locker = trim((string)($task['locked_by'] ?? ''));
+        if ($locker === '') {
+            return "Nadie tiene el lock de la historia {$id}: tómala con claim_task antes de trabajar en ella.";
+        }
+        if ($locker !== $roleKey) {
+            return "La historia {$id} la tiene el rol '{$locker}' (rol indicado: '{$roleKey}').";
+        }
+        $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? 0;
+        if ((time() - $lockedAt) >= 1800) {
+            return "Tu lock de la historia {$id} venció (30 min sin heartbeat): tómala de nuevo con claim_task.";
+        }
+        $holder = trim((string)($task['locked_agent'] ?? ''));
+        if ($agentId === null || $holder === '' || $holder !== $agentId) {
+            return "La historia {$id} la tiene otro agente del rol {$locker}. Solo ese agente puede trabajar en ella.";
         }
         return null;
     }
@@ -232,14 +268,12 @@ trait RepositoryCoordination
             if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
                 return ['success' => false, 'error' => $err, 'code' => 409];
             }
-            // Lock vencido: lo recupera quien renueva. Vigente: se conserva el agente que lo tiene (no se adopta uno ajeno)
-            $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
+            // Solo renueva el agente que tiene el lock (vigente o vencido): un lock ajeno o sin agente se toma con claim_task
             $holder = trim((string)($task['locked_agent'] ?? ''));
-            // Un lock vencido de otro agente no se adopta renovando: hay que tomarlo con claim_task
-            if ($client !== 'web' && (time() - $lockedAt) >= 1800 && $holder !== '' && $agentId !== $holder) {
-                return ['success' => false, 'error' => "El lock de la historia {$id} venció y era de otro agente: tómala con claim_task.", 'code' => 409];
+            if ($client !== 'web' && ($agentId === null || $holder !== $agentId)) {
+                return ['success' => false, 'error' => "El lock de la historia {$id} no es de este agente: tómala con claim_task.", 'code' => 409];
             }
-            $newAgent = (time() - $lockedAt) >= 1800 ? $agentId : ($holder !== '' ? $holder : null);
+            $newAgent = $holder !== '' ? $holder : null;
 
             $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_agent = ?, locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 ->execute([$roleKey, $newAgent, $id]);
@@ -387,8 +421,8 @@ trait RepositoryCoordination
             if (!$task) {
                 return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
             }
-            // Solo quien tiene la historia reserva archivos en su nombre (evita reservas sobre historias ajenas)
-            if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
+            // Solo quien tiene el lock vigente de la historia reserva archivos en su nombre
+            if (($err = self::lockConflict($task, $roleKey, $agentId, $client) ?? self::requireLiveLock($task, $roleKey, $agentId, $client)) !== null) {
                 return ['success' => false, 'error' => $err, 'code' => 409];
             }
             $pid = (string)($task['project_id'] ?: 'default');
@@ -499,8 +533,8 @@ trait RepositoryCoordination
             if (!$task) {
                 return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
             }
-            // Mismo criterio que el resto del flujo: rol y, con varios directores del rol, agente concreto
-            if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
+            // El plan lo envía quien tiene el lock vigente de la historia (rol y agente concretos)
+            if (($err = self::lockConflict($task, $roleKey, $agentId, $client) ?? self::requireLiveLock($task, $roleKey, $agentId, $client)) !== null) {
                 return ['success' => false, 'error' => $err, 'code' => 409];
             }
             $plan = [
@@ -545,9 +579,13 @@ trait RepositoryCoordination
             if ($client !== 'web' && ($plan['submitted_by'] ?? null) === $reviewerRole) {
                 return ['success' => false, 'error' => "El rol '{$reviewerRole}' envió este plan: no puede revisarse a sí mismo.", 'code' => 403];
             }
-            // Mismo agente cambiando de rol para aprobarse: también es autorrevisión
+            // Mismo agente cambiando de rol para aprobarse: también es autorrevisión. Un agente anónimo o un plan
+            // sin autor registrado no permiten comprobarlo, así que solo el panel web puede revisarlos.
             $author = (string)($plan['submitted_agent'] ?? '');
-            if ($client !== 'web' && $author !== '' && $agentId === $author) {
+            if ($client !== 'web' && ($agentId === null || $author === '')) {
+                return ['success' => false, 'error' => 'Para revisar un plan el agente debe identificarse (agent_id) y el plan debe tener autor; si no, revísalo desde el panel web.', 'code' => 403];
+            }
+            if ($client !== 'web' && $agentId === $author) {
                 return ['success' => false, 'error' => 'Este agente envió el plan: otro agente debe revisarlo.', 'code' => 403];
             }
             $plan['status'] = $decision === 'approve' ? 'approved' : 'changes_requested';

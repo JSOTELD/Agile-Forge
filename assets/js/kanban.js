@@ -118,7 +118,7 @@ export function renderKanban() {
         let lockMin = isLocked && t.locked_at ? Math.max(0, Math.floor((Date.now() - Date.parse(String(t.locked_at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(t.locked_at) ? '' : 'Z'))) / 60000)) : null;
         if (lockMin !== null && !Number.isFinite(lockMin)) lockMin = null;
         const lockStale = lockMin !== null && lockMin >= 30;
-        const lockAge = lockMin === null ? '' : (lockStale ? ` · ${tr('lock_stale', 'caducado')}` : ` · ${lockMin} min`);
+        const lockAge = lockMin === null ? '' : (lockStale ? ` · ${tr('lock_stale', 'caducado')}` : ` · ${lockMin} ${tr('lock_min', 'min')}`);
         const lockWho = t.locked_agent ? ` (${t.locked_agent})` : '';
         const isQaApproved = (t.status === 'revision' && !!(t.review_evidence?.qa_approved));
         const reviewDuration = t.review_evidence?.qa_approved?.review_duration_seconds ?? t.review_evidence?.review_duration_seconds;
