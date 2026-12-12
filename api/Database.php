@@ -18,6 +18,31 @@ class Database
 {
     use DatabaseCatalogSeeds;
 
+    /**
+     * ADR-005 (skills 34 → 27): ID antiguo o inexistente → ID vigente.
+     * Se aplica a roles.assigned_skills_json, role_skills, tasks.skills_json, el setting available_skills_pool y a data/team.json al importarlo.
+     * taste-skill ya no se remapea: es la skill completa de github.com/leonxlnx/taste-skill (MIT) y la usan los roles de diseño.
+     */
+    public const SKILL_ID_MAP = [
+        'impeccable'                => 'ui-polish',
+        'hallmark'                  => 'ui-polish',
+        'ui-ux-pro-max'             => 'ui-polish',
+        'antislop-ui'               => 'ui-polish',
+        'antislop-layoutmobile'     => 'responsive-design',
+        'antislop-code'             => 'clean-code',
+        'graphify'                  => 'dependency-mapping',
+        'wcag-a11y-audit'           => 'accessibility-wcag',
+        'a11y-screen-reader'        => 'accessibility-wcag',
+        'database-design-acid'      => 'database-optimization',
+        'backend-dev-guidelines'    => 'api-design-patterns',
+        'rest-api-design'           => 'api-design-patterns',
+        'security-owasp'            => 'security-hardening',
+        'system-architecture-clean' => 'codebase-design',
+        'privacy-gdpr-latam'        => 'legal-frameworks',
+        'consumer-protection'       => 'terms-and-disclaimers',
+        'authentication-patterns'   => 'security-hardening',
+    ];
+
     private static ?PDO $pdo = null;
     private static ?string $dbPath = null;
     private static int $txDepth = 0;
