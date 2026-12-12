@@ -16,7 +16,7 @@ if (process.argv.includes('--session-brief')) {
     await sessionBriefMain(cfg);
 }
 const client = new ReadClient(cfg);
-const VERSION = '3.0.1';
+const VERSION = '3.0.2';
 const server = new McpServer({ name: 'agileforge-vista', version: VERSION });
 registerReadTools(server, client);
 registerReadResources(server, client, { roles: false });

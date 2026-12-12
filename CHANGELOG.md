@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+---
+
+## [3.0.2] - 2026-12-12
+
 ### Español
 
 #### Añadido
@@ -18,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - **Equipos de trabajo predefinidos:** catálogo `plugin/agileforge/teams.json` (`software`, `esencial`, `videojuegos`, `videojuegos_indie`, `historias`) y selector por proyecto en Opciones → Equipo de trabajo. Los roles con historias en el proyecto siguen visibles.
 - **API `update_team`** (solo panel web) y `bin/roles.php --pack=videojuegos|historias`.
 
+#### Corregido
+- **`ask_agent` sin motor de IA:** si la app no tiene clave de API ni IA local, devuelve la ficha oficial del rol para que el agente que llama responda en su nombre y lo registre con `add_meeting_turn`, en lugar de fallar.
+- **Coordinación entre agentes:** la identidad del agente exige su clave, cada puerta exige un lock vigente y una historia en revisión no se revierte con el lock vencido. El `agent_id` se oculta en las lecturas anónimas.
+
 ### English
 
 #### Added
@@ -25,6 +33,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - **Story and image production:** 12 new roles in the `historias` pack (production, script, world, characters, dialogue, editing, image design, concept art, storyboard, motion, voice and localization), with their agents. They form the `historias` team and join the game studio.
 - **Ready-made work teams:** `plugin/agileforge/teams.json` catalog (`software`, `esencial`, `videojuegos`, `videojuegos_indie`, `historias`) and a per-project selector in Settings → Work team. Roles with stories in the project stay visible.
 - **`update_team` API** (web panel only) and `bin/roles.php --pack=videojuegos|historias`.
+
+#### Fixed
+- **`ask_agent` without an AI engine:** when the app has no API key or local AI, it returns the official role brief so the calling agent answers in that role and records it with `add_meeting_turn`, instead of failing.
+- **Agent coordination:** agent identity requires its key, every gate requires a live lock, and a story under review is not reverted by an expired lock. `agent_id` is hidden from anonymous reads.
 
 ---
 

@@ -1,6 +1,6 @@
 {
   "name": "agileforge",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Multi-agent engineering team workspace and Model Context Protocol (MCP) server",
   "private": true,
   "type": "module",
