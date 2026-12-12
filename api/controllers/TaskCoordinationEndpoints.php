@@ -95,8 +95,8 @@ trait TaskCoordinationEndpoints
         if ($toRole !== '' && !$this->repo->roleExists($toRole)) {
             Bootstrap::fail("El rol destino '{$toRole}' no existe", 422);
         }
-        $completed = trim((string)($input['completed'] ?? ''));
-        $remaining = trim((string)($input['remaining'] ?? ''));
+        $completed = self::handoffText($input['completed'] ?? '', 'completed');
+        $remaining = self::handoffText($input['remaining'] ?? '', 'remaining');
         if ($completed === '' || $remaining === '') {
             Bootstrap::fail('completed y remaining son obligatorios para registrar un handoff', 422);
         }
@@ -334,6 +334,23 @@ trait TaskCoordinationEndpoints
     }
 
     /** Importación por lote de historias (ej. desde PRD o issues) con resolución de dependencias relativas (#0, #1...). */
+    /** completed/remaining admiten texto o lista de textos (los agentes suelen mandar listas). */
+    private static function handoffText($value, string $field): string
+    {
+        if (is_array($value)) {
+            foreach ($value as $item) {
+                if (!is_string($item) && !is_numeric($item)) {
+                    Bootstrap::fail("{$field} debe ser texto o una lista de textos", 422);
+                }
+            }
+            return trim(implode("\n", array_map(static fn($v) => '- ' . trim((string)$v), $value)));
+        }
+        if (!is_scalar($value)) {
+            Bootstrap::fail("{$field} debe ser texto o una lista de textos", 422);
+        }
+        return trim((string)$value);
+    }
+
     public function batchCreate(array $input): void
     {
         $items = $input['tasks'] ?? null;

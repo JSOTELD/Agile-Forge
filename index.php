@@ -171,7 +171,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
         html.theme-light .text-slate-400,
         html.theme-paper .text-slate-400 {
-            color: #64748b !important;
+            color: #94a3b8 !important;
         }
 
         html.theme-light input,
@@ -362,7 +362,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
         html.theme-light #sprint-hero-banner .text-slate-400,
         html.theme-paper #sprint-hero-banner .text-slate-400 {
-            color: #64748b !important;
+            color: #94a3b8 !important;
         }
 
         /* 4. Columnas Kanban y Encabezados con Alto Contraste */
@@ -460,7 +460,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
         html.theme-light header .text-slate-400,
         html.theme-paper header .text-slate-400 {
-            color: #64748b !important;
+            color: #94a3b8 !important;
         }
 
         html.theme-light header .text-slate-200,
@@ -596,7 +596,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         .app-brand-sub { display: none; max-width: 11rem; }
         @media (min-width: 1536px) { .app-brand-sub { display: block; } }
         .app-project { display: flex; align-items: center; gap: .3rem; flex: none; min-width: 0; }
-        .app-project select { max-width: 11rem; }
+        .app-project select { max-width: 11rem; min-width: 0; }
         .app-tabs { display: flex; align-items: center; gap: .25rem; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
         .app-tabs::-webkit-scrollbar { display: none; }
         .app-tabs button { white-space: nowrap; flex: none; }
@@ -769,7 +769,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         /* Interruptor de IA local: apagado = pista clara con borde; encendido = verde */
         html.theme-light #local-ai-track, html.theme-paper #local-ai-track { box-shadow: inset 0 0 0 1px #94a3b8; }
         html.theme-light #local-ai-track.bg-slate-700, html.theme-paper #local-ai-track.bg-slate-700 { background-color: #e2e8f0 !important; }
-        html.theme-light #local-ai-track.bg-slate-700 #local-ai-knob, html.theme-paper #local-ai-track.bg-slate-700 #local-ai-knob { background-color: #64748b; }
+        html.theme-light #local-ai-track.bg-slate-700 #local-ai-knob, html.theme-paper #local-ai-track.bg-slate-700 #local-ai-knob { background-color: #94a3b8; }
 
         /* Cifras del sprint: fila en escritorio, cuadrícula 2×2 en móvil */
         .sprint-stats { display: flex; align-items: center; gap: .6rem 1.5rem; flex-wrap: wrap; }
@@ -809,7 +809,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         html.theme-light .quick-review-note, html.theme-paper .quick-review-note { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
 
         /* Columna vacía */
-        .kanban-empty { margin: 0; padding: .9rem .5rem; text-align: center; font-size: 12px; color: #64748b; border: 1px dashed rgba(100, 116, 139, .35); border-radius: .75rem; }
+        .kanban-empty { margin: 0; padding: .9rem .5rem; text-align: center; font-size: 12px; color: #94a3b8; border: 1px dashed rgba(100, 116, 139, .35); border-radius: .75rem; }
 
         /* Foco visible con teclado en todos los controles */
         :where(a, button, input, select, textarea, summary, [tabindex], [role="switch"]):focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; border-radius: .5rem; }

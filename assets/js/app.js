@@ -161,7 +161,7 @@ export function renderPluginNotice() {
 // -------------------------------------------------------------
 // 1. CARGA DE DATOS & SINCRONIZACIÓN CON BACKEND SQLITE
 // -------------------------------------------------------------
-export async function fetchTeamData() {
+export async function fetchTeamData({ silent = false } = {}) {
     let rawData;
     try {
         const res = await apiFetch('api/tasks.php');
@@ -172,6 +172,7 @@ export async function fetchTeamData() {
         if (rawData && rawData.success === false) throw new Error(rawData.error || 'Respuesta de error del servidor');
     } catch (netErr) {
         console.error('Error de red al consultar api/tasks.php:', netErr);
+        if (silent) return;
         showToast('Sin conexión', 'No se pudo cargar el tablero: ' + (netErr.message || 'revisa que Apache esté encendido'), 'error', 6000);
         return;
     }
@@ -1042,4 +1043,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             renderActivityFeed();
         }
     }, 12000);
+
+    // Auto-refresco del tablero cada 15 s: varios directores (Claude, Gemini…) lo mueven a la vez.
+    // No interrumpe: solo con la pestaña visible, en el tablero, sin modales abiertos ni foco en un campo.
+    setInterval(() => {
+        if (document.hidden || currentTab !== 'kanban') return;
+        const el = document.activeElement;
+        if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+        if (document.querySelector('dialog[open], [role="dialog"]:not(.hidden), .modal:not(.hidden)')) return;
+        fetchTeamData({ silent: true });
+    }, 15000);
 });
