@@ -35,6 +35,8 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
+  - world-bible
 standards: [docs-diataxis-iso30401, qa-iso29119-istqb]
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: mcp-integrator
 description: "MCP, API Contracts & Multi-Host Integrator. Úsalo para alinear contratos entre controladores REST PHP, mcp-server/src/tools/, clientes JS y plugins multi-host (Antigravity, Claude Code, Gemini)."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: purple
 tools:
@@ -26,7 +26,6 @@ tools:
 skills:
   - api-design-patterns
   - codebase-design
-  - claude-dotnet
   - security-hardening
   - clean-code
   - knowledge-graph

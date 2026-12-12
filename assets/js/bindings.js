@@ -5,7 +5,7 @@
  * jurisdicción, carpeta de trabajo, Motor IA y claves de API.
  */
 
-import { appData, apiFetch, escapeHtml, jsArg, localTime } from './state.js';
+import { appData, apiFetch, escapeHtml, jsArg, localTime, runOnce } from './state.js';
 import { showToast, switchMainTab } from './ui.js';
 import { getLanguage, t as tr } from './i18n.js';
 import { roleLabel, statusLabel, normalizePriority, teamRoles } from './roles.js';
@@ -223,7 +223,9 @@ function renderReviewBlock(task) {
 
 export function closeTaskDetail() { hide('task-detail-modal'); detailTaskId = null; }
 
-export async function saveTaskDetail() {
+export function saveTaskDetail(...a) { return runOnce('task-detail', () => saveTaskDetailImpl(...a)); }
+
+async function saveTaskDetailImpl() {
     if (!detailTaskId) return;
     const data = await post('update_task', {
         task_id: detailTaskId,
@@ -624,7 +626,9 @@ async function refreshProviders(list) {
     }
 }
 
-export async function saveApiKey(providerId) {
+export function saveApiKey(...a) { return runOnce('api-key:' + a[0], () => saveApiKeyImpl(...a)); }
+
+async function saveApiKeyImpl(providerId) {
     const input = document.getElementById(`api-key-input-${providerId}`);
     const key = input?.value?.trim();
     if (!key) {

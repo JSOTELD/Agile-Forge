@@ -1,7 +1,7 @@
 ---
 name: game-tester
 description: "Game Tester & Playtest Analyst. Úsalo en proyectos de videojuegos para probar una versión jugable, buscar bloqueos y exploits, validar el guardado, medir rendimiento y preparar sesiones de playtest."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: orange
 tools:
@@ -19,7 +19,6 @@ tools:
   - mcp__plugin_agileforge_board__create_task
   - mcp__plugin_agileforge_board__add_comment
 skills:
-  - mutation-verifier
   - performance-budget
   - knowledge-graph
   - context-sentinel

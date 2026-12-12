@@ -35,6 +35,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - gameplay-engineering
 standards: [arch-iso25010-42010, data-iso25012-perf]
 ---
 

@@ -3,7 +3,7 @@
  * Asignación de skills por agente, explorador de toolkit y visor de fichas técnicas SKILL.md.
  */
 
-import { appData, apiFetch, escapeHtml, activeConfigRoleId, setActiveConfigRoleId, jsArg } from './state.js';
+import { appData, apiFetch, escapeHtml, activeConfigRoleId, setActiveConfigRoleId, jsArg, runOnce } from './state.js';
 import { roleLabel } from './roles.js';
 import { showToast } from './ui.js';
 
@@ -202,7 +202,9 @@ export function closeAddSkillModal() {
     document.getElementById('add-skill-form')?.reset();
 }
 
-export async function handleCreateCustomSkill(e) {
+export function handleCreateCustomSkill(...a) { return runOnce('create-skill', () => handleCreateCustomSkillImpl(...a)); }
+
+async function handleCreateCustomSkillImpl(e) {
     if (e && e.preventDefault) e.preventDefault();
     const name = document.getElementById('new-skill-name')?.value?.trim();
     const category = document.getElementById('new-skill-category')?.value || 'engineering';

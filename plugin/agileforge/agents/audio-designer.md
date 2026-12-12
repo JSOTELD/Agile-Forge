@@ -1,7 +1,7 @@
 ---
 name: audio-designer
 description: "Audio Designer & Implementer. Úsalo en proyectos de videojuegos para eventos de sonido, música adaptativa, mezcla, audio espacial, volúmenes y subtítulos de efectos."
-model: gemini-3.8-flash
+model: inherit
 effort: medium
 color: cyan
 tools:
@@ -27,6 +27,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - gameplay-engineering
 ---
 
 # Diseño de audio · `audio_designer`

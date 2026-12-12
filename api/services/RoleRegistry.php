@@ -399,6 +399,8 @@ final class RoleRegistry
             try {
                 $ids = array_merge($ids, $pdo->query("SELECT id FROM skills WHERE is_custom = 1")->fetchAll(\PDO::FETCH_COLUMN) ?: []);
             } catch (\Throwable $e) {
+                // Sin tabla skills (base aún sin migrar): el catálogo se queda con las skills del plugin.
+                error_log('AgileForge skillCatalog: ' . $e->getMessage());
             }
         }
         return array_values(array_unique($ids));

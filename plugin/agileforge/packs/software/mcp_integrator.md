@@ -34,7 +34,6 @@ tools:
 skills:
   - api-design-patterns
   - codebase-design
-  - claude-dotnet
   - security-hardening
   - clean-code
   - knowledge-graph

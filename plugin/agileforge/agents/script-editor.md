@@ -1,7 +1,7 @@
 ---
 name: script-editor
 description: "Script Editor & Continuity. Úsalo en proyectos de historias o videojuegos para revisar guiones y textos: continuidad, huecos de trama, ritmo, estilo y ortografía."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: red
 tools:
@@ -27,6 +27,8 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
+  - world-bible
 ---
 
 # Edición y continuidad · `script_editor`

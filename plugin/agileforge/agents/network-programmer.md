@@ -1,7 +1,7 @@
 ---
 name: network-programmer
 description: "Multiplayer & Network Programmer. Úsalo en proyectos de videojuegos para multijugador, replicación, predicción, lobbies, matchmaking, clasificaciones y protección contra trampas."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: orange
 tools:

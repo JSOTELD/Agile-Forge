@@ -25,4 +25,6 @@ export async function run(fn, strip = []) {
 }
 export const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
 export const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+/** Escritura que borra o reemplaza estado (memoria, sprint activo, proyecto activo): el cliente debe pedir confirmación. */
+export const WRITE_DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
 export const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };

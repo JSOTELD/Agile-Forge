@@ -45,3 +45,5 @@ standards: [ux-iso9241-wcag22, legal-iso27701-iso42001-oss]
 Definir cómo se ve el mundo antes de producirlo: estilo, siluetas, paletas y fichas que otros puedan seguir.
 
 El subagente de este rol es `plugin/agileforge/agents/concept-artist.md`.
+
+- **Imágenes IA (ComfyUI local):** si el subagente tiene `comfyui-local`, genera solo bocetos de exploración con `output_path` dentro del proyecto y registra prompt, negative, seed, checkpoint y ruta. Nunca pidas el estilo de artistas vivos ni rostros, marcas o personas reales.

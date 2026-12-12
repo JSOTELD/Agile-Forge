@@ -1,7 +1,7 @@
 ---
 name: voice-director
 description: "Voice & Narration Director. Úsalo en proyectos de historias o videojuegos para preparar el casting, el guion de grabación, las indicaciones de actuación y el control de tomas de voz."
-model: gemini-3.8-flash
+model: inherit
 effort: medium
 color: green
 tools:

@@ -1,7 +1,7 @@
 ---
 name: backend
 description: "Backend Architect & Database Engineer. Úsalo para endpoints REST, controladores, repositorios, SQL/PDO, transacciones, validación de entradas y seguridad del servidor."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: green
 tools:
@@ -27,6 +27,7 @@ skills:
   - database-optimization
   - security-hardening
   - clean-code
+  - antislop-code
   - lean-compact
 ---
 

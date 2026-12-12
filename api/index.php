@@ -201,7 +201,7 @@ if ($res === 'tasks') {
                 $taskCtrl->reserveLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
             } elseif ($method === 'DELETE') {
                 $raw = file_get_contents('php://input');
-                $input = $raw ? (json_decode($raw, true) ?: []) : [];
+                $input = Bootstrap::sanitizeClient($raw ? (json_decode($raw, true) ?: []) : []);
                 $taskCtrl->releaseLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
             }
         } elseif ($subAction === 'status' && $method === 'POST') {

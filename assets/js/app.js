@@ -12,7 +12,8 @@ import {
     setActiveConfigRoleId,
     escapeHtml,
     apiFetch,
-    jsArg
+    jsArg,
+    runOnce
 } from './state.js';
 
 import {
@@ -554,7 +555,9 @@ function renderAgentMemoryItems() {
     }).join('');
 }
 
-export async function saveNewAgentMemory() {
+export function saveNewAgentMemory(...a) { return runOnce('new-memory', () => saveNewAgentMemoryImpl(...a)); }
+
+async function saveNewAgentMemoryImpl() {
     const typeEl = document.getElementById('new-memory-type');
     const impEl = document.getElementById('new-memory-importance');
     const scopeEl = document.getElementById('new-memory-scope');

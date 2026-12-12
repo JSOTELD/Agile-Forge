@@ -1,7 +1,7 @@
 ---
 name: localization-specialist
 description: "Localization Specialist. Úsalo en proyectos de historias o videojuegos para traducir y adaptar guiones, diálogos e interfaz a otros idiomas, y mantener el glosario."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: blue
 tools:

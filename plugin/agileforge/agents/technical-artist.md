@@ -1,7 +1,7 @@
 ---
 name: technical-artist
 description: "Technical Artist & Asset Pipeline. Úsalo en proyectos de videojuegos para importación y optimización de assets 2D/3D, animaciones, partículas, materiales, atlas y herramientas de editor."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: purple
 tools:

@@ -3,7 +3,7 @@
  * Convocatoria de brainstorming, actas ADR y conversión de acuerdos al Backlog.
  */
 
-import { appData, apiFetch, escapeHtml, jsArg, localTime, localClock } from './state.js';
+import { appData, apiFetch, escapeHtml, jsArg, localTime, localClock, runOnce } from './state.js';
 import { roleById, roleLabel, avatarFor, teamRoles } from './roles.js';
 import { showToast, switchMainTab } from './ui.js';
 import { richText, isPluginMode } from './director.js';
@@ -361,7 +361,7 @@ export async function launchPresetMeeting(presetKey) {
         },
         legal_compliance: {
             meeting_type: 'decision',
-            topic: 'Blindaje de términos de custodia canina, exención médica y política PII',
+            topic: 'Blindaje de términos de servicio, exenciones de responsabilidad y política de datos personales (PII)',
             participants: ['legal_counsel', 'project_manager', 'qa_security_guard']
         },
         full_squad: {
@@ -402,7 +402,9 @@ export async function submitCustomMeeting() {
     await runMeetingLive(meetingType, topic, checked);
 }
 
-export async function convertMeetingToTasks(meetingId) {
+export function convertMeetingToTasks(...a) { return runOnce('convert-meeting:' + a[0], () => convertMeetingToTasksImpl(...a)); }
+
+async function convertMeetingToTasksImpl(meetingId) {
     try {
         const res = await apiFetch('api/tasks.php', {
             method: 'POST',

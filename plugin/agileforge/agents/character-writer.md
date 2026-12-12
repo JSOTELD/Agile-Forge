@@ -1,7 +1,7 @@
 ---
 name: character-writer
 description: "Character Writer. Úsalo en proyectos de historias o videojuegos para crear personajes, definir motivaciones, arcos y relaciones, o revisar que actúan de forma creíble."
-model: gemini-3.8-flash
+model: inherit
 effort: medium
 color: pink
 tools:
@@ -27,6 +27,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
 ---
 
 # Personajes · `character_writer`

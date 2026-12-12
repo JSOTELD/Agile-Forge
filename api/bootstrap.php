@@ -26,8 +26,9 @@ class Bootstrap
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store, no-cache, must-revalidate');
         header('X-Content-Type-Options: nosniff');
-        header('X-Frame-Options: SAMEORIGIN');
-        header('X-XSS-Protection: 1; mode=block');
+        header('X-Frame-Options: DENY');
+        // OWASP: X-XSS-Protection está obsoleta y puede introducir fugas; se desactiva explícitamente.
+        header('X-XSS-Protection: 0');
 
         self::loadEnv();
         self::verifyHostAndOrigin();
@@ -45,14 +46,17 @@ class Bootstrap
         }
 
         set_exception_handler(function (\Throwable $e): void {
-            self::log('EXCEPTION ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+            // AUD-B-06: el detalle queda en el log con un id de correlación; al cliente solo llega el id.
+            $ref = bin2hex(random_bytes(4));
+            self::log('EXCEPTION [ref ' . $ref . '] ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
             if (!headers_sent()) {
                 http_response_code(500);
                 header('Content-Type: application/json; charset=utf-8');
             }
             echo json_encode([
                 'success' => false,
-                'error'   => 'Error interno del servidor: ' . $e->getMessage(),
+                'error'   => 'Error interno del servidor. Referencia: ' . $ref . ' (detalle en data/logs/agileforge.log).',
+                'ref'     => $ref,
             ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         });
 
@@ -176,7 +180,7 @@ class Bootstrap
         // Almacenar conteo en archivo de cache temporal
         $tempDir = sys_get_temp_dir() . '/agileforge_ratelimit';
         if (!is_dir($tempDir)) {
-            @mkdir($tempDir, 0777, true);
+            @mkdir($tempDir, 0700, true);
         }
 
         $hashKey = md5($ip . '_' . self::getToken() . '_' . $minute);
@@ -337,6 +341,42 @@ class Bootstrap
         return $main === '' ? '' : hash_hmac('sha256', 'agileforge-view-token', $main);
     }
 
+    /**
+     * AUD-B-02 / AUD-B-11: la petición debe venir de la propia máquina (REMOTE_ADDR loopback) y con un Host local.
+     * El Host solo no basta: un cliente que no es navegador lo falsifica; REMOTE_ADDR no.
+     */
+    public static function isLoopbackRequest(): bool
+    {
+        $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+        $hostOnly = strtolower(trim((string)(parse_url('http://' . $host, PHP_URL_HOST) ?? ''), '[]'));
+        if (!in_array($hostOnly, ['localhost', '127.0.0.1', '::1'], true)) {
+            return false;
+        }
+        $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        return $remote === '' || $remote === '::1' || str_starts_with($remote, '127.') || $remote === '::ffff:127.0.0.1';
+    }
+
+    /**
+     * Protección de las páginas HTML que embeben un token (index.php, vista.php): solo localhost
+     * y sin poder incrustarse en un iframe ajeno (AUD-B-02, AUD-B-04).
+     */
+    public static function guardPage(): void
+    {
+        if (php_sapi_name() === 'cli') {
+            return;
+        }
+        header('X-Frame-Options: DENY');
+        header("Content-Security-Policy: frame-ancestors 'none'");
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: no-referrer');
+        if (!self::isLoopbackRequest()) {
+            http_response_code(403);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Acceso denegado: AgileForge solo atiende peticiones desde esta máquina (localhost).';
+            exit;
+        }
+    }
+
     public static function verifyHostAndOrigin(): void
     {
         // Permitir ejecución directa por CLI
@@ -345,11 +385,8 @@ class Bootstrap
         }
 
         // 1. Validar Host
-        $host = $_SERVER['HTTP_HOST'] ?? '';
-        $hostOnly = explode(':', $host)[0];
         $allowedHosts = ['localhost', '127.0.0.1', '::1'];
-
-        if (!in_array(strtolower($hostOnly), $allowedHosts, true)) {
+        if (!self::isLoopbackRequest()) {
             self::fail('Acceso denegado: Host no autorizado. Solo permitido en localhost.', 403);
         }
 
@@ -357,7 +394,7 @@ class Bootstrap
         $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
         if ($origin !== '') {
             $parsed = parse_url($origin);
-            $originHost = strtolower($parsed['host'] ?? '');
+            $originHost = trim(strtolower($parsed['host'] ?? ''), '[]');
             if (!in_array($originHost, $allowedHosts, true)) {
                 self::fail('Acceso denegado: Origin externo no permitido.', 403);
             }
@@ -457,13 +494,51 @@ class Bootstrap
             self::fail('Content-Type no soportado. Se exige application/json', 415);
         }
 
-        $raw = file_get_contents('php://input');
+        // AUD-B-09: límite de cuerpo (1 MiB) antes de leerlo entero en memoria.
+        $declared = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if ($declared > self::MAX_BODY_BYTES) {
+            self::fail('El cuerpo de la petición supera el máximo permitido (1 MB).', 413);
+        }
+        $raw = file_get_contents('php://input', false, null, 0, self::MAX_BODY_BYTES + 1);
+        if ($raw !== false && strlen($raw) > self::MAX_BODY_BYTES) {
+            self::fail('El cuerpo de la petición supera el máximo permitido (1 MB).', 413);
+        }
         $input = json_decode((string)$raw, true);
 
         if (!is_array($input)) {
             self::fail('Payload JSON malformado o vacío', 400);
         }
 
+        return self::sanitizeClient($input);
+    }
+
+    public const MAX_BODY_BYTES = 1048576;
+
+    /**
+     * Prueba de "cliente web" (AUD-B-03 / AUD-M-01). El privilegio humano (client: "web") ya no se acepta
+     * solo por declararlo en el body: la petición debe traer la cabecera X-AgileForge-Web-Proof, que solo
+     * conoce la página del panel (index.php la incrusta). El servidor MCP no la envía, así que un agente que
+     * declare client "web" se trata como 'api'.
+     */
+    public static function webProof(): string
+    {
+        $main = self::getToken();
+        return $main === '' ? '' : hash_hmac('sha256', 'agileforge-web-client-v1', $main);
+    }
+
+    public static function isWebClient(): bool
+    {
+        $proof = self::webProof();
+        $sent = (string)($_SERVER['HTTP_X_AGILEFORGE_WEB_PROOF'] ?? '');
+        return $proof !== '' && $sent !== '' && hash_equals($proof, $sent);
+    }
+
+    /** Degrada client "web" a "api" si la petición no demuestra venir del panel. */
+    public static function sanitizeClient(array $input): array
+    {
+        if (isset($input['client']) && strtolower(trim((string)$input['client'])) === 'web' && !self::isWebClient()) {
+            $input['client'] = 'api';
+        }
         return $input;
     }
 
@@ -485,6 +560,29 @@ class Bootstrap
         }
 
         return $real;
+    }
+
+    /**
+     * Exige que $resolvedDir esté dentro de alguna de las raíces permitidas (carpetas de proyectos registrados).
+     * Evita que la API escriba archivos en cualquier carpeta del disco (AUD-B-08).
+     *
+     * @param string[] $roots
+     */
+    public static function assertInsideAllowedRoots(string $resolvedDir, array $roots): void
+    {
+        $norm = static fn(string $p): string => strtolower(rtrim(str_replace('\\', '/', $p), '/'));
+        $target = $norm(realpath($resolvedDir) ?: $resolvedDir);
+        foreach ($roots as $root) {
+            $real = is_string($root) && trim($root) !== '' ? realpath(trim($root)) : false;
+            if ($real === false) {
+                continue;
+            }
+            $base = $norm($real);
+            if ($target === $base || str_starts_with($target . '/', $base . '/')) {
+                return;
+            }
+        }
+        throw new \InvalidArgumentException('La carpeta de destino no pertenece a ningún proyecto registrado.');
     }
 
     /** Prohibe escribir archivos de usuario dentro de carpetas críticas del motor (data/, api/, config/, .git/). */

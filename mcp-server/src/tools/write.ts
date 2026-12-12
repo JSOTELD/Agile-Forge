@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { WriteClient } from '../client-write.js';
 import { toolsetEnabled } from '../config.js';
 import { PRIORITIES } from './read.js';
-import { READ_ONLY, WRITE, WRITE_IDEMPOTENT, run } from './util.js';
+import { READ_ONLY, WRITE, WRITE_DESTRUCTIVE, WRITE_IDEMPOTENT, run } from './util.js';
 
 const enc = encodeURIComponent;
 
@@ -137,7 +137,8 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
       description: 'Mueve una historia del proyecto activo a backlog o en_progreso con una nota. Para mover a revisión usa submit_for_review. Historias aprobadas por QA o con lock vigente de otro rol no se pueden mover por clientes externos; completar exige client=web.',
       inputSchema: {
         task_id: z.string(),
-        status: z.enum(['backlog', 'en_progreso', 'revision']),
+        // 'revision' solo se alcanza con submit_for_review: el API lo rechaza aquí para clientes externos (AUD-M)
+        status: z.enum(['backlog', 'en_progreso']),
         note: z.string().min(5).describe('Motivo del cambio'),
         role_key: z.string().optional().describe('Rol que cambia el estado'),
         client: z.string().optional(),
@@ -309,7 +310,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         velocity_points: z.number().int().min(1).max(500).optional(),
         project_id: z.string().optional().describe('Proyecto; por defecto el activo'),
       },
-      annotations: WRITE,
+      annotations: WRITE_DESTRUCTIVE,
     }, (a) => post('sprint/start', a));
 
     server.registerTool('report_usage', {
@@ -348,7 +349,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         memory_id: z.string().describe('ID del nodo de memoria, ej. MEM-A1B2C3D4'),
         hard_delete: z.boolean().default(false).describe('true = eliminación permanente en BD, false = desactivar'),
       },
-      annotations: WRITE,
+      annotations: WRITE_DESTRUCTIVE,
     }, (a) => a.hard_delete
       ? post(`memories/${enc(a.memory_id)}/delete`, {})
       : post(`memories/${enc(a.memory_id)}/toggle`, { is_active: false })
@@ -366,7 +367,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     server.registerTool('switch_project', {
       description: 'Cambia el proyecto activo del tablero. Desde ese momento las historias, el sprint y la carpeta de trabajo son los de ese proyecto, para todos los clientes conectados.',
       inputSchema: { project_id: z.string().min(1).describe('Id del proyecto, tal como lo devuelve list_projects') },
-      annotations: WRITE,
+      annotations: WRITE_DESTRUCTIVE,
     }, (a) => post('tasks.php', { action: 'switch_project', project_id: a.project_id }));
   }
 }

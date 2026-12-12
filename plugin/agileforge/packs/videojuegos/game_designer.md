@@ -35,6 +35,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - game-design-doc
 standards: [ux-iso9241-wcag22, docs-diataxis-iso30401]
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: graphics-programmer
 description: "Graphics & Rendering Programmer. Úsalo en proyectos de videojuegos para shaders, iluminación, posproceso, pipeline de render, draw calls y optimización de GPU."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: cyan
 tools:
@@ -27,6 +27,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - gameplay-engineering
 ---
 
 # Programación gráfica · `graphics_programmer`

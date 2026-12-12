@@ -35,6 +35,9 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
+  - world-bible
+  - game-design-doc
 standards: [docs-diataxis-iso30401]
 ---
 

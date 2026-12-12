@@ -182,7 +182,7 @@ class TaskController
         // human_approved ya no se lee de la petición: no es una credencial.
         if ($status === 'completada' && $client !== 'web') {
             Bootstrap::fail(
-                'Transición rechazada: pasar a "completada" requiere aprobación humana desde la web (client: "web") '
+                'Transición rechazada: pasar a "completada" requiere aprobación humana desde el panel web '
                 . 'o review_task con decision "approve" de un rol con la capacidad can_review_tasks.',
                 403
             );

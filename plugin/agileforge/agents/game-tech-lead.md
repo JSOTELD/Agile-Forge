@@ -1,7 +1,7 @@
 ---
 name: game-tech-lead
 description: "Game Technical Lead & Engine Architect. Úsalo en proyectos de videojuegos para elegir motor, definir la arquitectura del juego, los presupuestos de frame y memoria, el guardado de partida y registrar ADR."
-model: gemini-4-argon
+model: inherit
 effort: high
 color: blue
 tools:

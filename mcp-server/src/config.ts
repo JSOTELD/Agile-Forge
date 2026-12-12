@@ -107,6 +107,16 @@ function findUp(startDir: string, mode: Mode): { file: string; vars: Record<stri
   return null;
 }
 
+/** true si la URL apunta a localhost, 127.0.0.0/8 o ::1. */
+export function isLoopbackUrl(raw: string): boolean {
+  try {
+    const h = new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
+  } catch {
+    return false;
+  }
+}
+
 export function loadConfig(mode: Mode): Config {
   const env = process.env;
   let url = '';
@@ -115,7 +125,14 @@ export function loadConfig(mode: Mode): Config {
   let tokenOrigin = '';
   let tokenKind: Config['tokenKind'] = 'ninguno';
 
-  const setUrl = (v: string | undefined, origin: string) => {
+  // AUD-M-02: una URL leída de un .env de archivo (no del entorno ni de config.json del usuario) solo se acepta
+  // si apunta a loopback; si no, un repositorio clonado podría desviar el Bearer token a un host ajeno.
+  const allowRemote = clean(env.AGILEFORGE_ALLOW_REMOTE_API) === '1';
+  const setUrl = (v: string | undefined, origin: string, fromProjectFile = false) => {
+    if (!url && v && fromProjectFile && !allowRemote && !isLoopbackUrl(v)) {
+      process.stderr.write(`AgileForge: se ignora AGILEFORGE_API_URL no local de ${origin} (usa AGILEFORGE_ALLOW_REMOTE_API=1 si es intencional).\n`);
+      return;
+    }
     if (!url && v) {
       url = v;
       urlOrigin = origin;
@@ -159,7 +176,7 @@ export function loadConfig(mode: Mode): Config {
     seen.add(s);
     const found = findUp(s, mode);
     if (found) {
-      setUrl(found.vars.AGILEFORGE_API_URL, found.file);
+      setUrl(found.vars.AGILEFORGE_API_URL, found.file, true);
       setToken(found.vars, found.file);
     }
     if (url && token) break;

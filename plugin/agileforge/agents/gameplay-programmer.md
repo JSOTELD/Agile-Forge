@@ -1,7 +1,7 @@
 ---
 name: gameplay-programmer
 description: "Gameplay Programmer. Úsalo en proyectos de videojuegos para mecánicas jugables, controles, cámara, físicas, combate, inventario, guardado e interacción."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: green
 tools:
@@ -28,6 +28,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - gameplay-engineering
 ---
 
 # Programación de gameplay · `gameplay_programmer`

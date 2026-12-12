@@ -16,6 +16,7 @@ skills:
   - hallmark
   - ui-polish
   - design-system
+  - taste-skill
   - responsive-design
 standards: [ux-iso9241-wcag22]
 ---

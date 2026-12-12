@@ -1,7 +1,7 @@
 ---
 name: game-ui-programmer
 description: "Game UI/UX Programmer. Úsalo en proyectos de videojuegos para HUD, menús, pantallas de opciones, inventario, navegación con mando y accesibilidad del juego."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: green
 tools:

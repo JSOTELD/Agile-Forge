@@ -32,4 +32,6 @@ export async function run(fn: () => Promise<unknown>, strip: string[] = []): Pro
 
 export const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false } as const;
 export const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
+/** Escritura que borra o reemplaza estado (memoria, sprint activo, proyecto activo): el cliente debe pedir confirmación. */
+export const WRITE_DESTRUCTIVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
 export const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;

@@ -1,7 +1,7 @@
 ---
 name: game-designer
 description: "Game Designer & Systems Balance. Úsalo en proyectos de videojuegos para el documento de diseño (GDD), el core loop, reglas de mecánicas, progresión, economía y tablas de balance."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: purple
 tools:
@@ -27,6 +27,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - game-design-doc
 ---
 
 # Game Designer · `game_designer`

@@ -1,7 +1,7 @@
 ---
 name: screenwriter
 description: "Screenwriter. Úsalo en proyectos de historias o videojuegos para escribir o revisar guiones de escenas, cinemáticas, cómics, vídeos y piezas cortas."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: blue
 tools:
@@ -27,6 +27,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
 ---
 
 # Guion · `screenwriter`

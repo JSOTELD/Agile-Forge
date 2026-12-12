@@ -1,7 +1,7 @@
 ---
 name: dialogue-writer
 description: "Dialogue Writer. Úsalo en proyectos de historias o videojuegos para escribir o pulir diálogos, frases ambientales de personajes, bocadillos de cómic y subtítulos."
-model: gemini-3.8-flash
+model: inherit
 effort: medium
 color: cyan
 tools:
@@ -27,6 +27,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
 ---
 
 # Diálogos · `dialogue_writer`

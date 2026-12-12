@@ -35,6 +35,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
 standards: [docs-diataxis-iso30401]
 ---
 

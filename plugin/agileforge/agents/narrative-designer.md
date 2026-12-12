@@ -1,7 +1,7 @@
 ---
 name: narrative-designer
 description: "Narrative Designer & Game Writer. Úsalo en proyectos de videojuegos para historia, personajes, diálogos ramificados, misiones, textos del juego y preparación para localización."
-model: gemini-3.8-flash
+model: inherit
 effort: medium
 color: pink
 tools:
@@ -27,6 +27,9 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
+  - world-bible
+  - game-design-doc
 ---
 
 # Diseño narrativo · `narrative_designer`

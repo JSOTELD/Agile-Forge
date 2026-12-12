@@ -793,6 +793,7 @@ class MeetingController
         try {
             $cleanDir = Bootstrap::validateWorkspacePath($targetDir);
             Bootstrap::assertNotEngineCriticalDir($cleanDir);
+            Bootstrap::assertInsideAllowedRoots($cleanDir, $this->repo->projectRoots());
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 422);
         }

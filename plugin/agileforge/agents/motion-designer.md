@@ -1,7 +1,7 @@
 ---
 name: motion-designer
 description: "Motion Designer & Video Editor. Úsalo en proyectos de historias o videojuegos para animar títulos e ilustraciones, montar tráilers y cinemáticas, o adaptar vídeos a otros formatos."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: cyan
 tools:
@@ -23,6 +23,7 @@ tools:
   - mcp__plugin_agileforge_board__get_memory
 skills:
   - ui-polish
+  - taste-skill
   - performance-budget
   - clean-code
   - knowledge-graph

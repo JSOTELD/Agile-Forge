@@ -3,7 +3,7 @@
  * Auditoría jurídica del workspace, validación de normativas y generador de documentos.
  */
 
-import { appData, apiFetch, escapeHtml } from './state.js';
+import { appData, apiFetch, escapeHtml, runOnce } from './state.js';
 import { showToast } from './ui.js';
 
 let cachedLegalAudit = null;
@@ -77,7 +77,9 @@ export function renderLegalPillars(data) {
     }).join('');
 }
 
-export async function handleGenerateLegalDoc(saveToDisk = false) {
+export function handleGenerateLegalDoc(...a) { return runOnce('legal-doc', () => handleGenerateLegalDocImpl(...a)); }
+
+async function handleGenerateLegalDocImpl(saveToDisk = false) {
     const docType = document.getElementById('legal-gen-type')?.value || 'terminos';
     // Vacío = el servidor usa el nombre del proyecto activo
     const bizName = document.getElementById('legal-gen-name')?.value?.trim() || '';

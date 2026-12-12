@@ -31,6 +31,7 @@ tools:
   - board__get_memory
 skills:
   - ui-polish
+  - taste-skill
   - performance-budget
   - clean-code
   - knowledge-graph

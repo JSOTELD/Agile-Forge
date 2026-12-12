@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { api, action, rawGet, newTask, TOKEN, VIEW_TOKEN, ROOT } from './helpers.mjs';
+import http from 'node:http';
+import { api, action, rawGet, newTask, TOKEN, VIEW_TOKEN, ROOT, BASE } from './helpers.mjs';
+
+const BASE_PAGE = `${BASE}/index.php`;
 
 const CORE_ROLES = ['director', 'lead_architect', 'backend_architect', 'frontend_master', 'qa_security_guard', 'creative_director', 'legal_counsel', 'project_manager'];
 // Ruta ABSOLUTA: la evidencia vale sea cual sea el workspace del proyecto activo
@@ -960,4 +963,35 @@ test('BUG-07: save_meeting_to_workspace y generate_legal_doc bloquean directorio
   }
 
   assert.equal((await action('save_meeting_to_workspace', { meeting_id: meetId, workspace: '../fuera' })).status, 422);
+});
+
+test('AUD-B-03: declarar client "web" sin la prueba del panel no da privilegios humanos', async () => {
+  const fake = await api('POST', 'tasks.php', { action: 'update_human_signoff', project_id: 'default', enabled: true, client: 'web' }, TOKEN, { noWebProof: true });
+  assert.equal(fake.status, 403);
+  assert.ok(!/client: ?"web"/.test(fake.text), 'el 403 no debe revelar cómo saltarse la guarda');
+  const t = await newTask();
+  const done = await api('POST', 'tasks.php', { action: 'update_status', task_id: t.id, status: 'completada', client: 'web' }, TOKEN, { noWebProof: true });
+  assert.equal(done.status, 403);
+  assert.notEqual((await api('GET', `index.php/tasks/${t.id}`)).json.task.status, 'completada');
+});
+
+test('AUD-B-09: un cuerpo de más de 1 MB se rechaza con 413', async () => {
+  const big = await api('POST', 'tasks.php', { action: 'create_task', title: 'x', pad: 'a'.repeat(1100000) });
+  assert.equal(big.status, 413);
+});
+
+test('AUD-B-02/B-04: el panel no entrega el token a un Host ajeno y prohíbe iframes', async () => {
+  const url = new URL(BASE_PAGE);
+  const res = await new Promise((resolve, reject) => {
+    const req = http.request({ host: url.hostname, port: url.port, path: url.pathname, method: 'GET', headers: { Host: 'attacker.example' } }, (r) => {
+      let body = ''; r.on('data', (c) => { body += c; }); r.on('end', () => resolve({ status: r.statusCode, body }));
+    });
+    req.on('error', reject); req.end();
+  });
+  assert.equal(res.status, 403);
+  assert.ok(!res.body.includes(TOKEN));
+  const ok = await fetch(BASE_PAGE);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('x-frame-options'), 'DENY');
+  assert.match(ok.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
 });

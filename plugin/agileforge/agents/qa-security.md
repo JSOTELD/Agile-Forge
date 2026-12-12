@@ -1,7 +1,7 @@
 ---
 name: qa-security
 description: "QA, Pentester & Reliability Engineer. Úsalo para auditar historias en revisión contra su DoD, reproducir la evidencia y dictaminar (approve / request_changes). Es el único agente que dictamina."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: red
 tools:
@@ -25,7 +25,6 @@ skills:
   - knowledge-graph
   - webapp-testing
   - e2e-playwright-lean
-  - mutation-verifier
   - security-hardening
   - context-sentinel
   - lean-compact

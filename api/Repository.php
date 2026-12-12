@@ -38,6 +38,14 @@ class Repository
         return $stmt->fetchAll() ?: [];
     }
 
+    /** Carpetas raíz de los proyectos registrados: únicos destinos donde la API puede escribir archivos. */
+    public function projectRoots(): array
+    {
+        $roots = array_column($this->getProjects(), 'path');
+        $roots[] = (string)$this->getSetting('active_workspace', '');
+        return array_values(array_filter($roots, static fn($r) => is_string($r) && trim($r) !== ''));
+    }
+
     public function getActiveProject(): array
     {
         $stmt = $this->db->query("SELECT * FROM projects WHERE active = 1 LIMIT 1");
@@ -220,11 +228,20 @@ class Repository
         $meetingsStmt = $this->db->prepare("SELECT * FROM meetings WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 30");
         $meetingsStmt->execute([$activeProjectId]);
         $meetings = [];
-        while ($mRow = $meetingsStmt->fetch()) {
-            $turnsStmt = $this->db->prepare("SELECT * FROM meeting_turns WHERE meeting_id = ? ORDER BY turn_index ASC");
-            $turnsStmt->execute([$mRow['id']]);
-            $turns = [];
+        $meetingRows = $meetingsStmt->fetchAll();
+        // AUD-B-10: todos los turnos de las reuniones listadas en una sola consulta (antes, una por reunión)
+        $turnsByMeeting = [];
+        if ($meetingRows) {
+            $ph = implode(',', array_fill(0, count($meetingRows), '?'));
+            $turnsStmt = $this->db->prepare("SELECT * FROM meeting_turns WHERE meeting_id IN ($ph) ORDER BY meeting_id, turn_index ASC");
+            $turnsStmt->execute(array_column($meetingRows, 'id'));
             while ($tRow = $turnsStmt->fetch()) {
+                $turnsByMeeting[$tRow['meeting_id']][] = $tRow;
+            }
+        }
+        foreach ($meetingRows as $mRow) {
+            $turns = [];
+            foreach ($turnsByMeeting[$mRow['id']] ?? [] as $tRow) {
                 $turns[] = [
                     'role_id'   => $tRow['role_id'],
                     'name'      => $tRow['name'],

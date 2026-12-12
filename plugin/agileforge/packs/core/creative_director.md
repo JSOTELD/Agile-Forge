@@ -16,6 +16,7 @@ skills:
   - creative-product-innovator
   - hallmark
   - ui-polish
+  - taste-skill
 standards: [marketing-jtbd-aarrr, ux-iso9241-wcag22]
 ---
 

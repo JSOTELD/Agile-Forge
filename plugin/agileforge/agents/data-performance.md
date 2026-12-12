@@ -1,7 +1,7 @@
 ---
 name: data-performance
 description: "Database, Migrations & Performance Engineer. Úsalo para optimización SQLite/MySQL (WAL, índices, EXPLAIN QUERY PLAN), migraciones sin pérdida de datos, presupuestos de latencia y telemetría de costos."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: green
 tools:

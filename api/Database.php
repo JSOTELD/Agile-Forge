@@ -106,7 +106,8 @@ class Database
             self::$txDepth--;
             try {
                 $pdo->exec('ROLLBACK');
-            } catch (\Throwable $ignored) {
+            } catch (\Throwable $rollbackError) {
+                error_log('AgileForge ROLLBACK falló: ' . $rollbackError->getMessage());
             }
             throw $e;
         }
@@ -319,6 +320,19 @@ class Database
         CREATE INDEX IF NOT EXISTS idx_decisions_project
         ON decisions(project_id);
 
+        -- AUD-B-10: claves de JOIN/WHERE/ORDER BY que hacían SCAN completo
+        CREATE INDEX IF NOT EXISTS idx_meeting_turns_meeting
+        ON meeting_turns(meeting_id, turn_index);
+
+        CREATE INDEX IF NOT EXISTS idx_task_events_task
+        ON task_events(task_id, created_at);
+
+        CREATE INDEX IF NOT EXISTS idx_task_events_created
+        ON task_events(created_at);
+
+        CREATE INDEX IF NOT EXISTS idx_token_usage_task
+        ON ai_token_usage(task_id);
+
         CREATE TABLE IF NOT EXISTS file_leases (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             project_id TEXT NOT NULL DEFAULT 'default',
@@ -439,7 +453,8 @@ SQL;
         } catch (\Throwable $e) {
             try {
                 $pdo->exec('ROLLBACK');
-            } catch (\Throwable $ignored) {
+            } catch (\Throwable $rollbackError) {
+                error_log('AgileForge ROLLBACK falló: ' . $rollbackError->getMessage());
             }
             error_log('AgileForge migración v' . $target . ': ' . $e->getMessage());
         } finally {
@@ -583,7 +598,8 @@ SQL;
             if ($own) {
                 try {
                     $pdo->exec('ROLLBACK');
-                } catch (\Throwable $ignored) {
+                } catch (\Throwable $rollbackError) {
+                    error_log('AgileForge ROLLBACK falló: ' . $rollbackError->getMessage());
                 }
             }
             throw $e;
@@ -722,10 +738,10 @@ SQL;
     /**
      * ADR-005 (skills 34 → 27): ID antiguo o inexistente → ID vigente.
      * Se aplica a roles.assigned_skills_json, role_skills, tasks.skills_json, el setting available_skills_pool y a data/team.json al importarlo.
+     * taste-skill ya no se remapea: es la skill completa de github.com/leonxlnx/taste-skill (MIT) y la usan los roles de diseño.
      */
     public const SKILL_ID_MAP = [
         'impeccable'                => 'ui-polish',
-        'taste-skill'               => 'ui-polish',
         'hallmark'                  => 'ui-polish',
         'ui-ux-pro-max'             => 'ui-polish',
         'antislop-ui'               => 'ui-polish',

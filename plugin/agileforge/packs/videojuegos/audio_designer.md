@@ -35,6 +35,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - gameplay-engineering
 standards: [ux-iso9241-wcag22, legal-iso27701-iso42001-oss]
 ---
 

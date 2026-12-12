@@ -1,7 +1,7 @@
 ---
 name: game-ai-programmer
 description: "Game AI Programmer. Úsalo en proyectos de videojuegos para comportamiento de enemigos y NPC, navegación, percepción, jefes y ajuste de dificultad."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: red
 tools:
@@ -28,6 +28,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - gameplay-engineering
 ---
 
 # Programación de IA de juego · `game_ai_programmer`

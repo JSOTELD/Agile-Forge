@@ -1,7 +1,7 @@
 ---
 name: story-producer
 description: "Story Producer & Showrunner. Úsalo en proyectos de historias o videojuegos para planificar una historia completa, desglosarla en escenas y entregas, y mantener alineados guion, imagen y voz."
-model: gemini-4-hydrogen
+model: inherit
 effort: high
 color: orange
 tools:
@@ -28,6 +28,8 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - story-structure
+  - world-bible
 ---
 
 # Producción de historias · `story_producer`

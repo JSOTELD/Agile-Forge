@@ -1,7 +1,7 @@
 ---
 name: worldbuilder
 description: "Worldbuilder & Lore Keeper. Úsalo en proyectos de historias o videojuegos para crear o ampliar el mundo de la historia: lugares, culturas, reglas, cronología y glosario."
-model: gemini-3.8-flash
+model: inherit
 effort: medium
 color: green
 tools:
@@ -28,6 +28,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - world-bible
 ---
 
 # Construcción de mundo · `worldbuilder`

@@ -3,7 +3,7 @@
  * Permite cambiar entre proyectos aislados, crear nuevos y auto-importar con escaneo de git log.
  */
 
-import { appData, apiFetch, escapeHtml } from './state.js';
+import { appData, apiFetch, escapeHtml, runOnce } from './state.js';
 import { showToast } from './ui.js';
 
 export function renderProjectSelector() {
@@ -68,7 +68,9 @@ export function closeNewProjectModal() {
     if (modal) modal.classList.add('hidden');
 }
 
-export async function submitNewProject() {
+export function submitNewProject(...a) { return runOnce('new-project', () => submitNewProjectImpl(...a)); }
+
+async function submitNewProjectImpl() {
     const nameInput = document.getElementById('new-project-name');
     const pathInput = document.getElementById('new-project-path');
 
@@ -114,7 +116,9 @@ export function closeImportWorkspaceModal() {
     if (modal) modal.classList.add('hidden');
 }
 
-export async function submitImportWorkspace() {
+export function submitImportWorkspace(...a) { return runOnce('import-workspace', () => submitImportWorkspaceImpl(...a)); }
+
+async function submitImportWorkspaceImpl() {
     const pathInput = document.getElementById('import-workspace-path');
     const nameInput = document.getElementById('import-workspace-name');
 

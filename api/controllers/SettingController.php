@@ -372,7 +372,13 @@ class SettingController
         }
         $project = $this->repo->getActiveProject();
         // Todo lo que escribe el usuario se escapa: el documento se puede guardar como .php en su proyecto
-        $e = static fn($v): string => htmlspecialchars(trim((string)$v), ENT_QUOTES, 'UTF-8');
+        // AUD-B-01: además se quitan los delimitadores de comentario y de bloque PHP, porque algunos valores
+        // acaban dentro de un comentario /** */ del archivo .php generado y "*/" lo cerraría.
+        $e = static fn($v): string => htmlspecialchars(
+            str_replace(['*/', '/*', '<?', '?>', "\r", "\n"], ' ', trim((string)$v)),
+            ENT_QUOTES,
+            'UTF-8'
+        );
         $siteName = '';
         foreach ([$input['site_name'] ?? '', $input['business_name'] ?? '', $project['name'] ?? '', 'Mi proyecto'] as $candidate) {
             if (trim((string)$candidate) !== '') {
@@ -501,6 +507,7 @@ HTML;
             try {
                 $ws = Bootstrap::validateWorkspacePath($ws);
                 Bootstrap::assertNotEngineCriticalDir($ws);
+                Bootstrap::assertInsideAllowedRoots($ws, $this->repo->projectRoots());
             } catch (\InvalidArgumentException $ex) {
                 Bootstrap::fail($ex->getMessage(), 422, ['content' => $generated, 'filename' => $filename]);
             }
@@ -536,7 +543,7 @@ HTML;
     {
         $client = (string)($input['client'] ?? '');
         if ($client !== 'web') {
-            Bootstrap::fail('Modificar el ajuste de firma humana requiere acceso desde el panel web (client: "web").', 403);
+            Bootstrap::fail('Modificar el ajuste de firma humana requiere hacerse desde el panel web por una persona.', 403);
         }
 
         // null y cadena vacía no son un valor: filter_var los convertiría en false y apagaría la firma sin querer
@@ -576,7 +583,7 @@ HTML;
     public function updateTeam(array $input): void
     {
         if (($input['client'] ?? '') !== 'web') {
-            Bootstrap::fail('Cambiar el equipo de trabajo requiere acceso desde el panel web (client: "web").', 403);
+            Bootstrap::fail('Cambiar el equipo de trabajo requiere hacerse desde el panel web por una persona.', 403);
         }
 
         $teamId = is_string($input['team_id'] ?? null) ? trim($input['team_id']) : '';
@@ -815,7 +822,7 @@ HTML;
     {
         $client = (string)($input['client'] ?? '');
         if ($client !== 'web') {
-            Bootstrap::fail('Sincronizar la bitácora requiere acceso desde el panel web (client: "web").', 403);
+            Bootstrap::fail('Sincronizar la bitácora requiere hacerse desde el panel web por una persona.', 403);
         }
 
         if (!function_exists('proc_open')) {

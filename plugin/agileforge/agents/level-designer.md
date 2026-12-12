@@ -1,7 +1,7 @@
 ---
 name: level-designer
 description: "Level & World Designer. Úsalo en proyectos de videojuegos para niveles, escenas, mapas, encuentros, puzles, ritmo, tutoriales integrados y reglas de generación procedural."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: yellow
 tools:
@@ -27,6 +27,7 @@ skills:
   - knowledge-graph
   - context-sentinel
   - lean-compact
+  - game-design-doc
 ---
 
 # Diseño de niveles · `level_designer`

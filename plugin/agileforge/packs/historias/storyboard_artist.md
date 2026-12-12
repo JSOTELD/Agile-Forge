@@ -32,6 +32,7 @@ tools:
 skills:
   - creative-product-innovator
   - design-system
+  - taste-skill
   - knowledge-graph
   - context-sentinel
   - lean-compact
@@ -44,3 +45,5 @@ standards: [ux-iso9241-wcag22]
 Convertir el guion en una secuencia visual que se entienda sin explicación: planos, viñetas, duración y transiciones.
 
 El subagente de este rol es `plugin/agileforge/agents/storyboard-artist.md`.
+
+- **Imágenes IA (ComfyUI local):** si el subagente tiene `comfyui-local`, genera solo bocetos de exploración con `output_path` dentro del proyecto y registra prompt, negative, seed, checkpoint y ruta. Nunca pidas el estilo de artistas vivos ni rostros, marcas o personas reales.
