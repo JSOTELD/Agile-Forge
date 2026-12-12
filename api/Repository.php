@@ -372,12 +372,20 @@ class Repository
 
         return Database::transaction(function (PDO $pdo) use ($id, $status, $note, $roleKey, $client, $agentId) {
             if ($client !== 'web') {
-                $lStmt = $pdo->prepare("SELECT locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
+                $lStmt = $pdo->prepare("SELECT status, review_evidence_json, locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
                 $lStmt->execute([$id]);
                 $lock = $lStmt->fetch();
                 $lStmt->closeCursor();
                 if (!$lock) {
                     return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
+                }
+                // Releído dentro de la transacción: una historia firmada o aprobada por QA no la mueve un agente
+                if ($lock['status'] === 'completada') {
+                    return ['success' => false, 'error' => 'La historia está completada (firmada por un humano): solo el panel web puede reabrirla.', 'code' => 409];
+                }
+                $ev = json_decode((string)($lock['review_evidence_json'] ?? ''), true) ?: [];
+                if ($lock['status'] === 'revision' && !empty($ev['qa_approved'])) {
+                    return ['success' => false, 'error' => 'Aprobada por QA: espera la firma humana en el panel', 'code' => 409];
                 }
                 if (($err = self::lockConflict($lock, (string)$roleKey, $agentId, (string)$client)) !== null) {
                     return ['success' => false, 'error' => $err, 'code' => 409];

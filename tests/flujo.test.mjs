@@ -1,0 +1,85 @@
+// Flujo de directores: puertas que un agente no debe poder saltarse (auditoría del tribunal, ronda 1).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { api, action, newTask } from './helpers.mjs';
+
+const PLAN = { summary: 'Plan de contrato para la puerta de aprobación', steps: ['a'], files_to_touch: ['x.php'], risks: [] };
+
+test('Plan: el autor no se aprueba a sí mismo, un rol sin capacidad no revisa y un plan ya revisado no se re-dictamina', async () => {
+  const t = await newTask();
+  const sub = await api('POST', `tasks/${t.id}/plan`, { ...PLAN, role_key: 'lead_architect', client: 'claude-code' });
+  assert.equal(sub.status, 200, sub.text);
+
+  const self = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'lead_architect', client: 'claude-code' });
+  assert.equal(self.status, 403, self.text);
+
+  const noCap = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'backend_architect', client: 'claude-code' });
+  assert.equal(noCap.status, 403, noCap.text);
+
+  const ok = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'claude-code' });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal(ok.json.plan.status, 'approved');
+
+  const again = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'request_changes', reviewer_role: 'qa_security_guard', client: 'claude-code' });
+  assert.equal(again.status, 409, again.text);
+});
+
+test('create_task desde un agente siempre entra en backlog (no puede saltar a revisión)', async () => {
+  const r = await action('create_task', {
+    title: 'Historia que intenta nacer en revisión', assigned_to: 'backend_architect', story_points: 2, priority: 'media',
+    user_story: 'Como agente quiero saltarme el flujo', dod: 'No debe poder', status: 'revision', client: 'claude-code',
+  });
+  assert.equal(r.status, 201, r.text);
+  assert.equal(r.json.task.status, 'backlog');
+});
+
+test('Una historia completada no la reabre ni la edita un agente; el panel web sí', async () => {
+  const t = await newTask();
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.AGILEFORGE_DB_PATH);
+  db.prepare("UPDATE tasks SET status = 'completada' WHERE id = ?").run(t.id);
+  db.close();
+
+  const st = await action('update_task_status', { task_id: t.id, status: 'en_progreso', role: 'backend_architect', client: 'claude-code' });
+  assert.equal(st.status, 409, st.text);
+  const ed = await action('update_task', { task_id: t.id, title: 'Título cambiado por un agente', role: 'backend_architect', client: 'claude-code' });
+  assert.ok(ed.status >= 400, ed.text);
+
+  const web = await action('update_task_status', { task_id: t.id, status: 'backlog', client: 'web' });
+  assert.equal(web.status, 200, web.text);
+});
+
+test('Lote de historias: todo o nada (un fallo no deja historias huérfanas)', async () => {
+  const title = `Lote atómico ${Date.now()}`;
+  const r = await api('POST', 'tasks/batch', {
+    client: 'claude-code',
+    tasks: [
+      { title, assigned_to: 'backend_architect', story_points: 2, priority: 'media', user_story: 'Como equipo quiero un lote', dod: 'ok' },
+      { title: `${title} B`, assigned_to: 'backend_architect', story_points: 2, priority: 'media', user_story: 'Como equipo quiero un lote', dod: 'ok', depends_on: ['#7'] },
+    ],
+  });
+  assert.equal(r.status, 422, r.text);
+  const s = await api('GET', `search?q=${encodeURIComponent(title)}&scope=tasks`);
+  assert.equal(s.status, 200, s.text);
+  assert.equal((s.json.tasks ?? []).length, 0, 'quedó creada la primera historia del lote fallido');
+});
+
+test('Reunión: convertir acuerdos dos veces a la vez crea las historias una sola vez', async () => {
+  const st = await action('start_meeting', { topic: 'Reunión de conversión concurrente', participants: ['project_manager', 'lead_architect'] });
+  assert.equal(st.status, 200, st.text);
+  const id = st.json.meeting?.id || st.json.id;
+  const cl = await action('close_meeting', {
+    meeting_id: id,
+    summary: 'Resumen de prueba con más de quince caracteres',
+    resolution: 'Resolución de prueba con más de diez caracteres',
+    action_items: [{ title: 'Acuerdo único', assigned_to: 'project_manager', story_points: 1 }],
+  });
+  assert.equal(cl.status, 200, cl.text);
+
+  const [a, b] = await Promise.all([
+    action('convert_meeting_to_tasks', { meeting_id: id }),
+    action('convert_meeting_to_tasks', { meeting_id: id }),
+  ]);
+  const codes = [a.status, b.status].sort();
+  assert.deepEqual(codes, [200, 409], `${a.text} | ${b.text}`);
+});

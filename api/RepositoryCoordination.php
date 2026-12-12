@@ -516,6 +516,12 @@ trait RepositoryCoordination
             if (!is_array($plan) || empty($plan['summary'])) {
                 return ['success' => false, 'error' => "La historia {$id} no tiene un plan registrado (usa submit_plan primero).", 'code' => 409];
             }
+            if (($plan['status'] ?? 'pending') !== 'pending') {
+                return ['success' => false, 'error' => "El plan de {$id} ya fue revisado ({$plan['status']}): el autor debe enviar uno nuevo con submit_plan.", 'code' => 409];
+            }
+            if ($client !== 'web' && ($plan['submitted_by'] ?? null) === $reviewerRole) {
+                return ['success' => false, 'error' => "El rol '{$reviewerRole}' envió este plan: no puede revisarse a sí mismo.", 'code' => 403];
+            }
             $plan['status'] = $decision === 'approve' ? 'approved' : 'changes_requested';
             $plan['reviewed_by'] = $reviewerRole;
             $plan['reviewed_at'] = gmdate('Y-m-d\TH:i:s\Z');

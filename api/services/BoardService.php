@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace AgileForge\Services;
 
+use AgileForge\Bootstrap;
 use AgileForge\Database;
 use AgileForge\Repository;
 use InvalidArgumentException;
@@ -248,7 +249,8 @@ class BoardService
         }
         $points = self::fibonacci($in['story_points'] ?? 3);
         $priority = in_array($in['priority'] ?? '', self::PRIORITIES, true) ? $in['priority'] : 'media';
-        $status = in_array($in['status'] ?? '', ['backlog', 'en_progreso', 'revision'], true) ? $in['status'] : 'backlog';
+        // Solo el panel web crea historias fuera de backlog: un agente no puede saltarse claim (lock) ni submit_for_review (evidencia)
+        $status = $client === 'web' && in_array($in['status'] ?? '', ['backlog', 'en_progreso', 'revision'], true) ? $in['status'] : 'backlog';
         $userStory = trim((string)($in['user_story'] ?? ''));
         $dod = trim((string)($in['dod'] ?? ''));
         if ($dod === '') {
@@ -344,11 +346,11 @@ class BoardService
             if (($task['status'] ?? '') === 'revision' && !empty($ev['qa_approved'])) {
                 throw new InvalidArgumentException('Aprobada por QA: espera la firma humana en el panel');
             }
-            if (!empty($task['locked_by'])) {
-                $lockedAt = Repository::utcTimestamp($task['locked_at'] ?? null) ?? time();
-                if ((time() - $lockedAt) < 1800 && ($actor === null || $actor === '' || $actor !== $task['locked_by'])) {
-                    throw new InvalidArgumentException("La historia está bloqueada por el rol: {$task['locked_by']}");
-                }
+            if (($task['status'] ?? '') === 'completada') {
+                throw new InvalidArgumentException('La historia está completada (firmada por un humano): solo el panel web puede editarla o reabrirla.');
+            }
+            if (($err = Repository::lockConflict($task, (string)$actor, Bootstrap::agentId(), $client)) !== null) {
+                throw new InvalidArgumentException($err);
             }
         }
 

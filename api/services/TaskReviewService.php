@@ -189,6 +189,10 @@ class TaskReviewService
                 return ['error' => "La historia está en '{$task['status']}': solo se revisa una historia en estado 'revision' (entrégala antes con submit_for_review).", 'code' => 409];
             }
             if ($decision === 'approve') {
+                // Releído dentro de la transacción: dos approve concurrentes no pueden commitear ambos
+                if (!empty($task['review_evidence']['qa_approved'])) {
+                    return ['error' => 'Ya está aprobada por QA', 'code' => 409];
+                }
                 if (!$reg->has($reviewerRole, 'can_review_tasks') || !$reg->has($reviewerRole, 'can_approve_dod')) {
                     return ['error' => "El rol '{$reviewerRole}' no puede aprobar historias.", 'code' => 403];
                 }

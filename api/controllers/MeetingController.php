@@ -703,7 +703,13 @@ class MeetingController
         $projectId = !empty($meeting['project_id']) ? $meeting['project_id'] : $this->board->activeProjectId();
 
         $fallbackRole = $this->board->defaultAssignee();
-        Database::transaction(function (PDO $pdo) use ($meeting, $projectId, $actionItems, &$createdTasks, &$reassignedRoles, $fallbackRole) {
+        $already = Database::transaction(function (PDO $pdo) use ($meeting, $projectId, $actionItems, &$createdTasks, &$reassignedRoles, $fallbackRole) {
+            // Marcar primero y con condición: dos conversiones concurrentes no duplican historias
+            $mark = $pdo->prepare("UPDATE meetings SET converted = 1 WHERE id = ? AND COALESCE(converted, 0) = 0");
+            $mark->execute([$meeting['id']]);
+            if ($mark->rowCount() === 0) {
+                return true;
+            }
             foreach ($actionItems as $idx => $item) {
                 $rawRole = trim((string)($item['assigned_to'] ?? ''));
                 $matched = $this->board->matchRoleId($rawRole);
@@ -743,8 +749,11 @@ class MeetingController
                     'reassigned'  => $wasReassigned,
                 ];
             }
-            $pdo->prepare("UPDATE meetings SET converted = 1 WHERE id = ?")->execute([$meeting['id']]);
+            return false;
         });
+        if ($already) {
+            Bootstrap::jsonResponse(['success' => false, 'error' => 'Los acuerdos de esta reunión ya se convirtieron en historias.'], 409);
+        }
 
         $message = count($createdTasks) . " historias creadas en el Backlog a partir de los acuerdos";
         if (!empty($reassignedRoles)) {

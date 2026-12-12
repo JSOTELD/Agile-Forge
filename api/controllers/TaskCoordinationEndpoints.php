@@ -266,6 +266,11 @@ trait TaskCoordinationEndpoints
             if (($task['project_id'] ?? '') !== $activeId) {
                 Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
             }
+            // Revisan planes: QA (can_review_tasks), arquitectura (can_record_adr) u orquestación (can_orchestrate)
+            $reg = $this->registryFor(['project_id' => $task['project_id'] ?? null]);
+            if (!$reg->has($reviewer, 'can_review_tasks') && !$reg->has($reviewer, 'can_record_adr') && !$reg->has($reviewer, 'can_orchestrate')) {
+                Bootstrap::fail("El rol '{$reviewer}' no puede revisar planes (requiere can_review_tasks, can_record_adr o can_orchestrate).", 403);
+            }
         }
         $notes = trim((string)($input['notes'] ?? ''));
         $res = $this->repo->approvePlan($id, $decision, $reviewer, $notes, $client);
@@ -340,6 +345,8 @@ trait TaskCoordinationEndpoints
         $indexToId = [];
 
         try {
+            // Todo o nada: si falla la historia k no quedan creadas las 0..k-1 (un reintento no duplica)
+            Database::transaction(function () use ($items, $client, $input, &$created, &$indexToId) {
             foreach ($items as $idx => $item) {
                 if (!is_array($item)) {
                     throw new \InvalidArgumentException("Elemento #{$idx} inválido");
@@ -370,6 +377,7 @@ trait TaskCoordinationEndpoints
                     'depends_on'  => $task['depends_on'] ?? [],
                 ];
             }
+            });
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 422);
         } catch (\RuntimeException $e) {
