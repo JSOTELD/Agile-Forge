@@ -140,6 +140,15 @@ class TaskReviewService
                 'commands_run' => $commandsRun,
                 'notes'        => $notes,
             ];
+            // Spec con deriva: QA debe dejar por escrito por qué la acepta (el agente ya la reconoció al entregar)
+            $drift = $this->repo->specDrift($id);
+            if ($drift !== null && !$drift['ok']) {
+                $driftNote = isset($verification['drift_note']) && is_string($verification['drift_note']) ? trim($verification['drift_note']) : '';
+                if (mb_strlen($driftNote) < 20) {
+                    Bootstrap::fail('La spec tiene deriva: para aprobar, verification.drift_note debe explicar (20+ caracteres) por qué se acepta.', 409, ['reason' => 'spec_drift', 'spec_drift' => $drift]);
+                }
+                $verificationClean['drift_note'] = mb_substr($driftNote, 0, 2000);
+            }
 
             // Tiempo mínimo de revisión (Barrera B.3)
             $lastSub = $this->repo->getLastSubmissionEvent($id);

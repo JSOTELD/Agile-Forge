@@ -145,12 +145,74 @@ test('Guard CLI: --install es idempotente, respeta un hook ajeno y --uninstall s
     assert.equal(guard(['--uninstall'], { cwd: dir }).code, 0);
     assert.equal(fs.existsSync(hook), false, 'sin otro contenido el hook se borra');
 
+    // Hook ajeno que termina con exit 0: el guard va tras el shebang para que llegue a ejecutarse
     fs.writeFileSync(hook, '#!/bin/sh\necho propio\n');
-    assert.match(guard(['--install'], { cwd: dir }).out, /añadido al final/);
+    const inst = guard(['--install'], { cwd: dir });
+    assert.match(inst.out, /añadido al principio/);
+    assert.match(inst.out, /AGILEFORGE_GUARD_STRICT=1/);
+    const body = fs.readFileSync(hook, 'utf8').split('\n');
+    assert.equal(body[0], '#!/bin/sh');
+    assert.equal(body[1], '# agileforge-guard-leases');
+    assert.equal(body[3], 'echo propio');
     assert.equal(guard(['--uninstall'], { cwd: dir }).code, 0);
     assert.equal(fs.readFileSync(hook, 'utf8'), '#!/bin/sh\necho propio\n');
     assert.equal(g('status', '--short').status, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Guard CLI: un renombrado cuenta por la ruta original y el proyecto sale de git config agileforge.project', async () => {
+  const stamp = Date.now();
+  const file = `src/guard-mv-${stamp}.php`;
+  await claimedWithLease([file]);
+  const { dir, g } = tmpRepo();
+  try {
+    g('config', 'user.email', 't@t');
+    g('config', 'user.name', 't');
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), '<?php echo 1;\n');
+    assert.equal(g('add', '.').status, 0);
+    assert.equal(g('commit', '-qm', 'base', '--no-verify').status, 0);
+    // git mv al otro nombre: --name-only solo daba la ruta nueva y el borrado del original pasaba sin mirar
+    assert.equal(g('mv', file, `src/guard-mv-nuevo ${stamp}.php`).status, 0);
+    const r = guard([], { agent: 'guard-B', cwd: dir });
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, new RegExp(file.replace(/[.]/g, '\\.')));
+
+    // Proyecto del worktree distinto del activo: el servidor lo rechaza y el guard (no estricto) avisa y deja pasar
+    assert.equal(g('config', 'agileforge.project', 'otro-proyecto-xyz').status, 0);
+    const other = guard([], { agent: 'guard-B', cwd: dir });
+    assert.equal(other.code, 0, other.out);
+    assert.match(other.out, /no se pudo comprobar/);
+    const strict = guard([], { agent: 'guard-B', cwd: dir, env: { AGILEFORGE_GUARD_STRICT: '1' } });
+    assert.equal(strict.code, 1, strict.out);
+
+    // Sin identidad avisa de que las reservas propias contarán como ajenas
+    g('config', '--unset', 'agileforge.project');
+    assert.match(guard([], { cwd: dir }).out, /falta la identidad del agente/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Reservas: carpeta frente a archivo, mayúsculas y rutas fuera del repositorio', async () => {
+  const dir = `src/guard-dir-${Date.now()}/`;
+  await claimedWithLease([dir]);
+  // Otro agente no puede reservar un archivo dentro de la carpeta reservada, ni la misma ruta con otras mayúsculas
+  const t2 = await newTask();
+  assert.equal((await api('POST', `tasks/${t2.id}/claim`, B)).status, 200);
+  const inner = await api('POST', `tasks/${t2.id}/leases`, { ...B, files: [`${dir}x.php`] });
+  assert.equal(inner.status, 409, inner.text);
+  const upper = await api('POST', `tasks/${t2.id}/leases`, { ...B, files: [dir.toUpperCase()] });
+  assert.equal(upper.status, 409, upper.text);
+  // El guard tampoco distingue mayúsculas
+  const chk = await api('POST', 'leases/check', { ...B, files: [`${dir.toUpperCase()}Y.PHP`] });
+  assert.equal(chk.status, 200, chk.text);
+  assert.equal(chk.json.ok, false);
+  // Rutas que salen del repositorio o absolutas: 422 en los dos sitios
+  for (const bad of ['../fuera.php', 'src/../../x.php', 'C:/Windows/x.php', '\\\\srv\\share\\x.php']) {
+    assert.equal((await api('POST', `tasks/${t2.id}/leases`, { ...B, files: [bad] })).status, 422, bad);
+    assert.equal((await api('POST', 'leases/check', { ...B, files: [bad] })).status, 422, bad);
   }
 });

@@ -113,7 +113,9 @@ const APP_MIME = 'text/html;profile=mcp-app';
 const enc = encodeURIComponent;
 const VIEW_CSS = `:root{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;--bd:#334155;--ac:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
   @media(prefers-color-scheme:light){:root{--bg:#f8fafc;--card:#fff;--fg:#0f172a;--mut:#475569;--bd:#cbd5e1;--ac:#0284c7;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}}
-  *{box-sizing:border-box}body{margin:0;padding:14px;font:14px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+  :root[data-theme=dark]{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;--bd:#334155;--ac:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+  :root[data-theme=light]{--bg:#f8fafc;--card:#fff;--fg:#0f172a;--mut:#475569;--bd:#cbd5e1;--ac:#0284c7;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
+  *{box-sizing:border-box}body{margin:0;padding:14px;font:14px/1.5 var(--font,system-ui,-apple-system,sans-serif);background:var(--bg);color:var(--fg)}
   h1{margin:0 0 4px;font-size:16px}h2{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:16px 0 8px}
   .sub{color:var(--mut);font-size:12px}.box{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:10px 12px}
   .b{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid var(--bd);color:var(--mut);margin:0 4px 4px 0}
@@ -126,6 +128,7 @@ const VIEW_CSS = `:root{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;-
   pre{white-space:pre-wrap;margin:0;font:inherit}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
 function page(title, body) {
     return `<!doctype html><html lang="es"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'" />
 <title>${esc(title)}</title><style>${VIEW_CSS}</style></head><body>${body}</body></html>`;
 }
 /**
@@ -149,52 +152,116 @@ export function parseDod(dod) {
     }
     return items;
 }
-function budgetHtml(budget) {
-    const t = budget?.task;
-    if (!t || !(Number(t.budget_usd) > 0)) {
-        return `<div class="empty">Sin presupuesto (gastado ${esc(Number(t?.spent_usd ?? 0).toFixed(4))} USD). Fíjalo con set_task_budget.</div>`;
+/**
+ * Modelo de la ficha como datos: cabecera y secciones con bloques simples.
+ * El servidor lo convierte en HTML escapado y la vista MCP App en DOM con textContent,
+ * así las dos pintan lo mismo. Autocontenida: la vista la inyecta con toString().
+ * trace: undefined = aún cargando; { error } = falló; { unavailable } = el host no la permite.
+ */
+export function cardModel(task, trace, parseDodFn) {
+    const t = task || {};
+    const done = t.status === 'completada';
+    const fmt = (v, d) => Number(v ?? 0).toFixed(d);
+    const msg = (text, cls = '', role = 'status') => ({ k: 'msg', text, cls, role });
+    const badges = [];
+    for (const b of [t.status, t.assigned_to, t.story_points != null ? `${t.story_points} pts` : null, t.complexity ? `complejidad ${t.complexity}/10` : null]) {
+        if (b)
+            badges.push({ text: String(b), cls: '' });
     }
-    const pct = Math.min(100, Math.round(Number(t.ratio || 0) * 100));
-    const cls = t.state === 'exceeded' ? 'bad' : t.state === 'warning' ? 'warn' : 'ok';
-    return `<div class="sub"><span class="b ${cls}">${esc(t.state)}</span> ${esc(Number(t.spent_usd).toFixed(4))} de ${esc(Number(t.budget_usd).toFixed(2))} USD (${pct} %)</div>
-    <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Presupuesto consumido"><span style="width:${pct}%"></span></div>`;
+    if (Array.isArray(t.blocked_by) && t.blocked_by.length)
+        badges.push({ text: `bloqueada por ${t.blocked_by.join(', ')}`, cls: 'bad' });
+    const git = t.git_meta || {};
+    if (git.branch)
+        badges.push({ text: `⎇ ${git.branch}`, cls: '' });
+    if (git.pr_url)
+        badges.push({ text: git.pr_draft ? 'PR borrador' : git.pr_ready ? 'PR lista' : 'PR', cls: git.pr_ready ? 'ok' : '' });
+    const dod = parseDodFn(t.dod);
+    const okCount = dod.filter((i) => i.done || done).length;
+    const dodBlocks = dod.length
+        ? [{ k: 'check', items: dod.map((i) => ({ text: i.text, ok: i.done || done })) }]
+        : [msg('La historia no tiene DoD. Añádela antes de pasar a revisión.')];
+    if (t.review_evidence)
+        dodBlocks.push({ k: 'line', text: 'Evidencia de revisión registrada.', cls: '' });
+    const bt = t.budget && t.budget.task;
+    let budgetBlocks;
+    if (bt && Number(bt.budget_usd) > 0) {
+        const pct = Math.min(100, Math.round(Number(bt.ratio || 0) * 100));
+        const cls = bt.state === 'exceeded' ? 'bad' : bt.state === 'warning' ? 'warn' : 'ok';
+        budgetBlocks = [
+            { k: 'line', text: `${bt.state}: ${fmt(bt.spent_usd, 4)} de ${fmt(bt.budget_usd, 2)} USD (${pct} %)`, cls },
+            { k: 'bar', pct, label: 'Presupuesto consumido' },
+        ];
+    }
+    else {
+        budgetBlocks = [msg(`Sin presupuesto (gastado ${fmt(bt && bt.spent_usd, 4)} USD). Fíjalo con set_task_budget.`)];
+    }
+    const spec = t.spec;
+    const drift = t.spec_drift;
+    let specBlocks;
+    if (spec) {
+        const state = drift ? (drift.ok ? 'sin deriva' : `${drift.errors} problemas de deriva`) : 'deriva sin comprobar';
+        specBlocks = [{ k: 'line', text: `v${spec.version} · hash ${String(spec.hash || '').slice(0, 12)} · ${state}`, cls: drift && !drift.ok ? 'bad' : '' }];
+        if (spec.requirements)
+            specBlocks.push({ k: 'pre', text: String(spec.requirements) });
+        if (Array.isArray(spec.tasks) && spec.tasks.length)
+            specBlocks.push({ k: 'check', items: spec.tasks.map((s) => ({ text: String(s.title), ok: !!s.done })) });
+        if (drift && Array.isArray(drift.issues) && drift.issues.length) {
+            specBlocks.push({ k: 'list', items: drift.issues.map((i) => ({ text: String(i.message), cls: i.severity === 'error' ? 'bad' : 'warn' })) });
+        }
+    }
+    else {
+        specBlocks = [msg('Sin spec. Defínela con set_task_spec para detectar deriva frente al plan y los ADR.')];
+    }
+    let traceBlocks;
+    const sum = trace && trace.summary;
+    if (trace === undefined) {
+        traceBlocks = [msg('Cargando la traza…')];
+    }
+    else if (trace && trace.error) {
+        traceBlocks = [msg(`No se pudo leer la traza: ${trace.error}. Reabre la ficha para reintentar.`, 'bad', 'alert')];
+    }
+    else if (trace && trace.unavailable) {
+        traceBlocks = [msg('Este host no deja a la vista consultar la traza. Pide get_task_trace en el chat.')];
+    }
+    else if (sum && Number(sum.spans) > 0) {
+        const rows = Object.entries(sum.tools || {}).map(([name, v]) => (v && typeof v === 'object'
+            ? [name, String(v.calls ?? 0), String(v.errors ?? 0), String(v.total_ms ?? 0)]
+            : [name, String(v ?? 0), '—', '—']));
+        traceBlocks = [{ k: 'line', text: `${sum.spans} spans · ${sum.errors ?? 0} errores · ${sum.wall_ms ?? 0} ms · ${sum.input_tokens ?? 0}/${sum.output_tokens ?? 0} tokens · ${fmt(sum.cost_usd, 4)} USD`, cls: Number(sum.errors) > 0 ? 'warn' : '' }];
+        if (rows.length)
+            traceBlocks.push({ k: 'table', head: ['Herramienta', 'Llamadas', 'Errores', 'ms'], rows });
+    }
+    else {
+        traceBlocks = [msg('Sin traza todavía: el servidor MCP registra los spans al usar herramientas con task_id.')];
+    }
+    return {
+        title: `${t.id ?? ''} · ${t.title ?? ''}`,
+        badges,
+        sections: [
+            { id: 'dod', title: `Definition of Done${dod.length ? ` (${okCount}/${dod.length})` : ''}`, blocks: dodBlocks },
+            { id: 'budget', title: 'Presupuesto', blocks: budgetBlocks },
+            { id: 'spec', title: 'Spec', blocks: specBlocks },
+            { id: 'trace', title: 'Traza del agente', blocks: traceBlocks },
+        ],
+    };
+}
+function blockHtml(b) {
+    const cls = (base, extra) => [base, extra].filter(Boolean).join(' ');
+    switch (b.k) {
+        case 'msg': return `<div class="${cls('empty', b.cls)}" role="${esc(b.role)}">${esc(b.text)}</div>`;
+        case 'line': return `<div class="${cls('sub', b.cls)}">${esc(b.text)}</div>`;
+        case 'pre': return `<pre>${esc(b.text)}</pre>`;
+        case 'bar': return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Number(b.pct)}" aria-label="${esc(b.label)}"><span style="width:${Number(b.pct)}%"></span></div>`;
+        case 'check': return `<ul class="check">${b.items.map((i) => `<li><span class="${cls('mark', i.ok ? 'ok' : '')}" aria-hidden="true">${i.ok ? '✓' : '○'}</span><span>${esc(i.text)}</span><span class="vh">${i.ok ? ' (cumplido)' : ' (pendiente)'}</span></li>`).join('')}</ul>`;
+        case 'list': return `<ul>${b.items.map((i) => `<li class="${esc(i.cls)}">${esc(i.text)}</li>`).join('')}</ul>`;
+        case 'table': return `<table><thead><tr>${b.head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        default: return '';
+    }
 }
 export function renderCardHtml(task, trace) {
-    const dod = parseDod(task?.dod);
-    const done = task?.status === 'completada';
-    const evidence = task?.review_evidence;
-    const dodHtml = dod.length
-        ? `<ul class="check">${dod.map((i) => {
-            const ok = i.done || done;
-            return `<li><span class="mark ${ok ? 'ok' : ''}" aria-hidden="true">${ok ? '✓' : '○'}</span><span>${esc(i.text)}</span><span class="vh">${ok ? ' (cumplido)' : ' (pendiente)'}</span></li>`;
-        }).join('')}</ul>`
-        : '<div class="empty">La historia no tiene DoD. Añádela antes de pasar a revisión.</div>';
-    const spec = task?.spec;
-    const drift = task?.spec_drift;
-    const specHtml = spec
-        ? `<div class="sub">v${esc(spec.version)} · hash ${esc(String(spec.hash || '').slice(0, 12))} ${drift ? `<span class="b ${drift.ok ? 'ok' : 'bad'}">${drift.ok ? 'sin deriva' : `${esc(drift.errors)} problemas`}</span>` : ''}</div>
-       <pre>${esc(spec.requirements)}</pre>
-       ${Array.isArray(spec.tasks) && spec.tasks.length ? `<ul class="check">${spec.tasks.map((t) => `<li><span class="mark ${t.done ? 'ok' : ''}" aria-hidden="true">${t.done ? '✓' : '○'}</span><span>${esc(t.title)}</span></li>`).join('')}</ul>` : ''}
-       ${drift && Array.isArray(drift.issues) && drift.issues.length ? `<ul>${drift.issues.map((i) => `<li class="${i.severity === 'error' ? 'bad' : 'warn'}">${esc(i.message)}</li>`).join('')}</ul>` : ''}`
-        : '<div class="empty">Sin spec. Defínela con set_task_spec para detectar deriva frente al plan y los ADR.</div>';
-    const sum = trace?.summary;
-    const traceHtml = trace?.error
-        ? `<div class="empty bad" role="alert">No se pudo leer la traza: ${esc(trace.error)}. Reabre la ficha para reintentar.</div>`
-        : sum && Number(sum.spans) > 0
-            ? `<div class="sub">${esc(sum.spans)} spans · ${esc(sum.errors)} errores · ${esc(sum.wall_ms)} ms · ${esc(sum.input_tokens)}/${esc(sum.output_tokens)} tokens · ${esc(Number(sum.cost_usd).toFixed(4))} USD</div>
-       <table><thead><tr><th scope="col">Herramienta</th><th scope="col">Llamadas</th></tr></thead><tbody>${Object.entries(sum.tools || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`
-            : '<div class="empty">Sin traza todavía: el servidor MCP registra los spans al usar herramientas con task_id.</div>';
-    const git = task?.git_meta || {};
-    const gitBadges = [git.branch && `<span class="b">⎇ ${esc(git.branch)}</span>`, git.pr_url && `<span class="b ${git.pr_ready ? 'ok' : ''}">PR ${git.pr_draft ? 'borrador' : git.pr_ready ? 'lista' : ''}</span>`].filter(Boolean).join('');
-    const blocked = Array.isArray(task?.blocked_by) && task.blocked_by.length ? `<span class="b bad">bloqueada por ${esc(task.blocked_by.join(', '))}</span>` : '';
-    const body = `<header><h1>${esc(task?.id)} · ${esc(task?.title)}</h1>
-    <div class="sub"><span class="b">${esc(task?.status)}</span><span class="b">${esc(task?.assigned_to)}</span><span class="b">${esc(task?.story_points)} pts</span>${task?.complexity ? `<span class="b">complejidad ${esc(task.complexity)}/10</span>` : ''}${blocked}${gitBadges}</div></header>
-  <main>
-    <h2 id="h-dod">Definition of Done ${dod.length ? `(${dod.filter((i) => i.done || done).length}/${dod.length})` : ''}</h2><section class="box" aria-labelledby="h-dod">${dodHtml}${evidence ? '<div class="sub">Evidencia de revisión registrada.</div>' : ''}</section>
-    <h2 id="h-budget">Presupuesto</h2><section class="box" aria-labelledby="h-budget">${budgetHtml(task?.budget)}</section>
-    <h2 id="h-spec">Spec</h2><section class="box" aria-labelledby="h-spec">${specHtml}</section>
-    <h2 id="h-trace">Traza del agente</h2><section class="box" aria-labelledby="h-trace">${traceHtml}</section>
-  </main>`;
+    const m = cardModel(task, trace ?? null, parseDod);
+    const body = `<header><h1>${esc(m.title)}</h1><div class="sub">${m.badges.map((b) => `<span class="${['b', b.cls].filter(Boolean).join(' ')}">${esc(b.text)}</span>`).join('')}</div></header>
+  <main>${m.sections.map((s) => `<h2 id="h-${s.id}">${esc(s.title)}</h2><section class="box" aria-labelledby="h-${s.id}">${s.blocks.map(blockHtml).join('')}</section>`).join('')}</main>`;
     return page(`${task?.id ?? 'Historia'} — AgileForge`, body);
 }
 export function renderMeetingHtml(meeting) {
@@ -241,14 +308,22 @@ export const MCP_APP_PROTOCOL = '2026-01-26';
 /**
  * Lógica de la vista de ficha dentro del iframe del host. Habla JSON-RPC 2.0 por postMessage:
  * ui/initialize → ui/notifications/initialized, y pinta el structuredContent de cada
- * ui/notifications/tool-result. Construye el DOM con textContent (nunca innerHTML).
+ * ui/notifications/tool-result con el mismo cardModel que usa el servidor, construyendo el DOM
+ * con textContent (nunca innerHTML). Aplica el tema del host (hostContext) y fija el origen del
+ * host con la primera respuesta válida: después descarta mensajes de cualquier otro origen.
  * Autocontenida: se inyecta con toString(), así que no puede usar nada de fuera de su cuerpo.
  */
-export function cardViewMain(win, doc, parseDodFn, protocolVersion) {
+export function cardViewMain(win, doc, parseDodFn, cardModelFn, protocolVersion) {
     const root = doc.getElementById('app');
+    const htmlEl = doc.documentElement;
     let nextId = 1;
+    let hostOrigin = null;
+    let hostCaps = {};
+    let current = null;
     const pending = {};
-    const send = (msg) => win.parent.postMessage(msg, '*');
+    // Un iframe con sandbox tiene origen opaco ('null'): ahí postMessage solo admite '*'.
+    const target = () => (hostOrigin && hostOrigin !== 'null' && /^https?:\/\//.test(hostOrigin) ? hostOrigin : '*');
+    const send = (msg) => win.parent.postMessage(msg, target());
     const notify = (method, params = {}) => send({ jsonrpc: '2.0', method, params });
     const request = (method, params) => new Promise((res, rej) => {
         const id = nextId++;
@@ -263,92 +338,144 @@ export function cardViewMain(win, doc, parseDodFn, protocolVersion) {
             n.textContent = String(text);
         return n;
     };
-    const resize = () => notify('ui/notifications/size-changed', { height: doc.documentElement.scrollHeight });
+    const resize = () => notify('ui/notifications/size-changed', { height: htmlEl.scrollHeight });
     const show = (...nodes) => { root.replaceChildren(...nodes); resize(); };
     const message = (text, cls = 'empty', role = 'status') => { const n = el('div', cls, text); n.setAttribute('role', role); return n; };
-    const section = (title, body) => { const s = el('section', 'box'); s.appendChild(body); const w = el('div'); w.appendChild(el('h2', '', title)); w.appendChild(s); return w; };
-    function render(task) {
-        const done = task.status === 'completada';
-        const header = el('header');
-        header.appendChild(el('h1', '', `${task.id} · ${task.title}`));
-        const badges = el('div', 'sub');
-        for (const b of [task.status, task.assigned_to, task.story_points != null ? `${task.story_points} pts` : null])
-            if (b)
-                badges.appendChild(el('span', 'b', b));
-        if (Array.isArray(task.blocked_by) && task.blocked_by.length)
-            badges.appendChild(el('span', 'b bad', `bloqueada por ${task.blocked_by.join(', ')}`));
-        const git = task.git_meta || {};
-        if (git.branch)
-            badges.appendChild(el('span', 'b', `⎇ ${git.branch}`));
-        if (git.pr_url)
-            badges.appendChild(el('span', git.pr_ready ? 'b ok' : 'b', git.pr_draft ? 'PR borrador' : git.pr_ready ? 'PR lista' : 'PR'));
-        header.appendChild(badges);
-        const dod = parseDodFn(task.dod);
-        let dodBody;
-        if (dod.length) {
-            dodBody = el('ul', 'check');
-            for (const i of dod) {
-                const ok = i.done || done;
-                const li = el('li');
-                const mark = el('span', ok ? 'mark ok' : 'mark', ok ? '✓' : '○');
-                mark.setAttribute('aria-hidden', 'true');
-                li.appendChild(mark);
-                li.appendChild(el('span', '', i.text));
-                li.appendChild(el('span', 'vh', ok ? ' (cumplido)' : ' (pendiente)'));
-                dodBody.appendChild(li);
+    const HOST_VARS = {
+        '--color-background-primary': '--bg', '--color-background-secondary': '--card', '--color-text-primary': '--fg',
+        '--color-text-secondary': '--mut', '--color-border-primary': '--bd', '--font-sans': '--font',
+    };
+    function applyHostContext(ctx) {
+        if (!ctx || typeof ctx !== 'object')
+            return;
+        if ((ctx.theme === 'light' || ctx.theme === 'dark') && htmlEl.setAttribute)
+            htmlEl.setAttribute('data-theme', ctx.theme);
+        const vars = ctx.styles && ctx.styles.variables;
+        if (vars && typeof vars === 'object' && htmlEl.style && htmlEl.style.setProperty) {
+            for (const k of Object.keys(vars)) {
+                const v = vars[k];
+                if (HOST_VARS[k] && typeof v === 'string' && v.length < 200 && !/[;{}<]/.test(v))
+                    htmlEl.style.setProperty(HOST_VARS[k], v);
             }
         }
-        else {
-            dodBody = message('La historia no tiene DoD. Añádela antes de pasar a revisión.');
-        }
-        const okCount = dod.filter((i) => i.done || done).length;
-        const t = task.budget && task.budget.task;
-        let budgetBody;
-        if (t && Number(t.budget_usd) > 0) {
-            const pct = Math.min(100, Math.round(Number(t.ratio || 0) * 100));
-            budgetBody = el('div');
-            budgetBody.appendChild(el('div', `sub ${t.state === 'exceeded' ? 'bad' : t.state === 'warning' ? 'warn' : 'ok'}`, `${t.state}: ${Number(t.spent_usd).toFixed(4)} de ${Number(t.budget_usd).toFixed(2)} USD (${pct} %)`));
+    }
+    function block(b) {
+        const join = (base, extra) => [base, extra].filter(Boolean).join(' ');
+        if (b.k === 'msg')
+            return message(b.text, join('empty', b.cls), b.role || 'status');
+        if (b.k === 'line')
+            return el('div', join('sub', b.cls), b.text);
+        if (b.k === 'pre')
+            return el('pre', '', b.text);
+        if (b.k === 'bar') {
             const bar = el('div', 'bar');
             bar.setAttribute('role', 'progressbar');
             bar.setAttribute('aria-valuemin', '0');
             bar.setAttribute('aria-valuemax', '100');
-            bar.setAttribute('aria-valuenow', String(pct));
-            bar.setAttribute('aria-label', 'Presupuesto consumido');
+            bar.setAttribute('aria-valuenow', String(b.pct));
+            bar.setAttribute('aria-label', b.label);
             const fill = el('span');
-            fill.style.width = `${pct}%`;
+            fill.style.width = `${Number(b.pct)}%`;
             bar.appendChild(fill);
-            budgetBody.appendChild(bar);
+            return bar;
         }
-        else {
-            budgetBody = message('Sin presupuesto. Fíjalo con set_task_budget.');
-        }
-        const drift = task.spec_drift;
-        let specBody;
-        if (task.spec) {
-            specBody = el('div');
-            specBody.appendChild(el('div', drift && !drift.ok ? 'sub bad' : 'sub', `v${task.spec.version} · ${drift ? (drift.ok ? 'sin deriva' : `${drift.errors} problemas de deriva`) : 'sin comprobar'}`));
-            if (drift && Array.isArray(drift.issues) && drift.issues.length) {
-                const ul = el('ul');
-                for (const i of drift.issues)
-                    ul.appendChild(el('li', i.severity === 'error' ? 'bad' : 'warn', i.message));
-                specBody.appendChild(ul);
+        if (b.k === 'check') {
+            const ul = el('ul', 'check');
+            for (const i of b.items) {
+                const li = el('li');
+                const mark = el('span', i.ok ? 'mark ok' : 'mark', i.ok ? '✓' : '○');
+                mark.setAttribute('aria-hidden', 'true');
+                li.appendChild(mark);
+                li.appendChild(el('span', '', i.text));
+                li.appendChild(el('span', 'vh', i.ok ? ' (cumplido)' : ' (pendiente)'));
+                ul.appendChild(li);
             }
+            return ul;
         }
-        else {
-            specBody = message('Sin spec. Defínela con set_task_spec para detectar deriva.');
+        if (b.k === 'list') {
+            const ul = el('ul');
+            for (const i of b.items)
+                ul.appendChild(el('li', i.cls, i.text));
+            return ul;
         }
+        if (b.k === 'table') {
+            const table = el('table');
+            const thead = el('thead');
+            const hr = el('tr');
+            for (const h of b.head) {
+                const th = el('th', '', h);
+                th.setAttribute('scope', 'col');
+                hr.appendChild(th);
+            }
+            thead.appendChild(hr);
+            table.appendChild(thead);
+            const tbody = el('tbody');
+            for (const r of b.rows) {
+                const tr = el('tr');
+                for (const c of r)
+                    tr.appendChild(el('td', '', c));
+                tbody.appendChild(tr);
+            }
+            table.appendChild(tbody);
+            return table;
+        }
+        return el('div');
+    }
+    function render() {
+        if (!current)
+            return;
+        const m = cardModelFn(current.task, current.trace, parseDodFn);
+        const header = el('header');
+        header.appendChild(el('h1', '', m.title));
+        const badges = el('div', 'sub');
+        for (const b of m.badges)
+            badges.appendChild(el('span', b.cls ? `b ${b.cls}` : 'b', b.text));
+        header.appendChild(badges);
         const main = el('main');
-        main.appendChild(section(`Definition of Done${dod.length ? ` (${okCount}/${dod.length})` : ''}`, dodBody));
-        main.appendChild(section('Presupuesto', budgetBody));
-        main.appendChild(section('Spec', specBody));
+        for (const s of m.sections) {
+            const h = el('h2', '', s.title);
+            h.setAttribute('id', `h-${s.id}`);
+            const box = el('section', 'box');
+            box.setAttribute('aria-labelledby', `h-${s.id}`);
+            for (const b of s.blocks)
+                box.appendChild(block(b));
+            main.appendChild(h);
+            main.appendChild(box);
+        }
         show(header, main);
+    }
+    function loadTrace(task) {
+        if (!hostCaps.serverTools) {
+            current = { task, trace: { unavailable: true } };
+            render();
+            return;
+        }
+        request('tools/call', { name: 'get_task_trace', arguments: { task_id: String(task.id), summary_only: true } })
+            .then((r) => {
+            if (!current || current.task !== task)
+                return;
+            const txt = r && Array.isArray(r.content) && r.content[0] && r.content[0].text;
+            current = { task, trace: r && r.isError ? { error: txt || 'error desconocido' } : (r && r.structuredContent) || {} };
+            render();
+        })
+            .catch((e) => {
+            if (!current || current.task !== task)
+                return;
+            current = { task, trace: { error: e.message } };
+            render();
+        });
     }
     win.addEventListener('message', (ev) => {
         if (ev.source !== win.parent)
             return;
+        const origin = typeof ev.origin === 'string' ? ev.origin : '';
+        if (hostOrigin !== null && origin !== hostOrigin)
+            return;
         const m = ev.data;
         if (!m || m.jsonrpc !== '2.0')
             return;
+        if (hostOrigin === null)
+            hostOrigin = origin;
         if (m.method === undefined && m.id !== undefined && pending[m.id]) {
             const p = pending[m.id];
             delete pending[m.id];
@@ -362,17 +489,25 @@ export function cardViewMain(win, doc, parseDodFn, protocolVersion) {
             const r = m.params || {};
             const task = r.structuredContent && r.structuredContent.task;
             if (r.isError) {
+                current = null;
                 const txt = Array.isArray(r.content) && r.content[0] && r.content[0].text;
                 show(message(`No se pudo cargar la historia: ${txt || 'error desconocido'}. Vuelve a pedir get_task.`, 'empty bad', 'alert'));
             }
             else if (task) {
-                render(task);
+                current = { task, trace: undefined };
+                render();
+                loadTrace(task);
             }
             else {
+                current = null;
                 show(message('La respuesta no trae ninguna historia. Pide get_task con un task_id existente.'));
             }
         }
+        else if (m.method === 'ui/notifications/host-context-changed') {
+            applyHostContext(m.params);
+        }
         else if (m.method === 'ui/notifications/tool-cancelled') {
+            current = null;
             show(message('La consulta se canceló. Vuelve a pedir get_task para ver la ficha.'));
         }
         else if (m.method === 'ui/resource-teardown' && m.id !== undefined) {
@@ -380,15 +515,19 @@ export function cardViewMain(win, doc, parseDodFn, protocolVersion) {
         }
     });
     show(message('Cargando la historia…'));
-    request('ui/initialize', { appInfo: { name: 'agileforge-card', version: '1.0.0' }, appCapabilities: {}, protocolVersion })
-        .then(() => notify('ui/notifications/initialized'))
+    request('ui/initialize', { appInfo: { name: 'agileforge-card', version: '1.1.0' }, appCapabilities: {}, protocolVersion })
+        .then((res) => {
+        hostCaps = (res && res.hostCapabilities) || {};
+        applyHostContext(res && res.hostContext);
+        notify('ui/notifications/initialized');
+    })
         .catch((e) => show(message(`El host no aceptó la vista: ${e.message}`, 'empty bad', 'alert')));
 }
 /** HTML estático de la vista de ficha: CSS común + el script anterior, sin datos del panel. */
 export function renderCardViewHtml() {
-    const script = `(${cardViewMain.toString()})(window, document, (${parseDod.toString()}), ${JSON.stringify(MCP_APP_PROTOCOL)});`;
+    const script = `(${cardViewMain.toString()})(window, document, (${parseDod.toString()}), (${cardModel.toString()}), ${JSON.stringify(MCP_APP_PROTOCOL)});`;
     return page('Ficha — AgileForge', `<div id="app" aria-live="polite"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script>`);
 }
 export function registerCardViewResource(server) {
-    server.resource('card-view', CARD_VIEW_URI, { mimeType: APP_MIME, description: 'Vista MCP App de get_task: pinta la ficha (DoD, presupuesto, spec y deriva) desde el resultado de la herramienta' }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardViewHtml() }] }));
+    server.resource('card-view', CARD_VIEW_URI, { mimeType: APP_MIME, description: 'Vista MCP App de get_task: pinta la ficha (DoD, presupuesto, spec y deriva, traza) desde el resultado de la herramienta' }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardViewHtml() }] }));
 }

@@ -3,8 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { api, action, newTask, VIEW_TOKEN, ROOT, BASE, TOKEN } from './helpers.mjs';
+import { api, action, newTask, VIEW_TOKEN, ROOT, BASE, TOKEN, WEB_PROOF } from './helpers.mjs';
 
 const ROLE = 'backend_architect';
 const A = { role_key: ROLE, client: 'claude-code', agent_id: 'innov-A' };
@@ -31,7 +32,9 @@ test('Guard de reservas: leases/check detecta conflicto con otro agente y no con
   assert.equal(theirs.json.conflicts[0].task_id, t.id);
 
   assert.equal((await api('POST', 'leases/check', { client: 'claude-code', files: [] })).status, 422);
-  assert.equal((await api('POST', 'leases/check', { client: 'claude-code', files: [file], project: 'no-existe-xyz' })).status, 404);
+  // Un agente solo consulta el proyecto activo; el panel web puede pedir otro (y uno que no existe da 404)
+  assert.equal((await api('POST', 'leases/check', { client: 'claude-code', files: [file], project: 'no-existe-xyz' })).status, 409);
+  assert.equal((await api('POST', 'leases/check', { client: 'web', files: [file], project: 'no-existe-xyz' })).status, 404);
 });
 
 test('Presupuesto: aviso al 80 %, bloqueo del claim al 100 % y el panel puede subirlo', async () => {
@@ -103,6 +106,41 @@ test('Presupuesto de sprint: bloquea tomas al agotarse y solo el panel lo amplí
     const reset = await api('POST', 'sprint/budget', { client: 'web', budget_usd: 0 });
     assert.equal(reset.status, 200, reset.text);
   }
+});
+
+test('Presupuesto: usage valida rangos y no deja cargar gasto a la historia de otro agente', async () => {
+  const t = await newTask({ priority: 'critica' });
+  for (const bad of [
+    { model: '' },
+    { model: 'm', estimated_cost_usd: -1 },
+    { model: 'm', estimated_cost_usd: 1e6 },
+    { model: 'm', estimated_cost_usd: '5' },
+    { model: 'm', input_tokens: 1e9 },
+    { model: 'm', output_tokens: 1.5 },
+  ]) {
+    const r = await api('POST', 'usage', { ...A, task_id: t.id, ...bad });
+    assert.equal(r.status, 422, `${JSON.stringify(bad)} -> ${r.text}`);
+  }
+  assert.equal((await api('POST', 'usage', { ...A, model: 'm', task_id: 'no-existe-xyz', estimated_cost_usd: 0.1 })).status, 404);
+
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const foreign = await api('POST', 'usage', { ...B, model: 'm', task_id: t.id, estimated_cost_usd: 0.1 });
+  assert.equal(foreign.status, 403, foreign.text);
+  assert.equal((await api('POST', 'usage', { ...A, model: 'm', task_id: t.id, estimated_cost_usd: 0.1 })).status, 201);
+  assert.equal((await api('POST', 'usage', { client: 'web', model: 'm', task_id: t.id, estimated_cost_usd: 0.01 })).status, 201, 'el panel registra uso en cualquier historia');
+
+  const badEvidence = await api('POST', `tasks/${t.id}/submit-review`, { ...A, evidence: { ...EVIDENCE, usage: { model: 'm', estimated_cost_usd: 5000 } } });
+  assert.equal(badEvidence.status, 422, badEvidence.text);
+  assert.match(badEvidence.json.error, /evidence\.usage/);
+
+  // Con el presupuesto agotado, next no la propone (claim daría 409)
+  await api('POST', `tasks/${t.id}/release`, A);
+  await action('update_task_status', { task_id: t.id, status: 'backlog', client: 'web' });
+  assert.equal((await api('POST', `tasks/${t.id}/budget`, { client: 'web', budget_usd: 0.05 })).status, 200);
+  const next = await api('GET', `index.php/tasks/next?role=${ROLE}`);
+  assert.equal(next.status, 200, next.text);
+  assert.notEqual(next.json.task?.id, t.id, 'una historia con el presupuesto agotado no se propone');
+  assert.equal(typeof next.json.budget_blocked_count, 'number');
 });
 
 const gitMeta = async (id) => {
@@ -202,6 +240,60 @@ test('PRD: complejidad 1-10, grafo de dependencias por oleadas y desbloqueo auto
   assert.deepEqual(ext.json.graph.waves, [[e0.id], [e1.id]]);
 });
 
+test('PRD: profundidad real del grafo, proyecto activo, reapertura que rebloquea y borrado que limpia dependencias', async () => {
+  const lastId = async () => {
+    const t = await (await fetch(`${BASE}/api/stream?after=0`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}` } })).text();
+    return Math.max(0, ...[...t.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1])));
+  };
+  const streamAfter = async (id) => (await fetch(`${BASE}/api/stream?after=${id}`, { headers: { Authorization: `Bearer ${TOKEN}` } })).text();
+
+  // Cadena externa pendiente de 2 niveles (x0 <- x1): una historia nueva sobre x1 va a la oleada 2, no a la 1
+  const chain = await api('POST', 'tasks/batch', { client: 'web', tasks: [
+    { title: 'Cadena raíz', assigned_to: ROLE, story_points: 1 },
+    { title: 'Cadena hija', assigned_to: ROLE, story_points: 1, depends_on: ['#0'] },
+  ] });
+  assert.equal(chain.status, 201, chain.text);
+  const [x0, x1] = chain.json.tasks;
+  const deep = await api('POST', 'tasks/batch', { client: 'web', tasks: [
+    { title: 'Sobre la cadena', assigned_to: ROLE, story_points: 1, depends_on: [x1.id] },
+    { title: 'Independiente', assigned_to: ROLE, story_points: 1 },
+  ] });
+  assert.equal(deep.status, 201, deep.text);
+  const [d0, d1] = deep.json.tasks;
+  assert.deepEqual(deep.json.graph.waves, [[d1.id], [d0.id]]);
+  assert.equal(deep.json.graph.critical_path_length, 3, 'x0 y x1 pendientes suman dos oleadas previas');
+
+  // Un agente no planifica en otro proyecto: 409 y nada creado
+  const other = await api('POST', 'tasks/batch', { project_id: 'proyecto-ajeno-xyz', tasks: [{ title: 'Fuera del proyecto activo', assigned_to: ROLE, story_points: 1 }] });
+  assert.equal(other.status, 409, other.text);
+  const otherItem = await api('POST', 'tasks/batch', { tasks: [{ title: 'Item fuera de proyecto', assigned_to: ROLE, story_points: 1, project_id: 'proyecto-ajeno-xyz' }] });
+  assert.equal(otherItem.status, 409, otherItem.text);
+
+  // Completar x0 desbloquea x1; repetir el mismo estado no vuelve a disparar; reabrir x0 rebloquea a x1
+  const done = await action('update_task_status', { task_id: x0.id, status: 'completada', client: 'web' });
+  assert.ok((done.json.unblocked || []).includes(x1.id), done.text);
+  const again = await action('update_task_status', { task_id: x0.id, status: 'completada', client: 'web' });
+  assert.equal(again.status, 200, again.text);
+  assert.deepEqual(again.json.unblocked || [], [], 'mismo estado: sin desbloqueos dobles');
+  const mark = await lastId();
+  const reopen = await action('update_task_status', { task_id: x0.id, status: 'backlog', client: 'web' });
+  assert.equal(reopen.status, 200, reopen.text);
+  const s1 = await streamAfter(mark);
+  assert.match(s1, /reblocked/, 'la dependiente debe recibir el aviso reblocked');
+  assert.ok(s1.includes(x1.id));
+  assert.equal((await api('GET', `index.php/tasks/${x1.id}`)).json.task.blocked_by.length, 1);
+
+  // Borrar x1 la quita de las dependencias de d0, que queda libre
+  const mark2 = await lastId();
+  const del = await action('delete_task', { task_id: x1.id, client: 'web', confirm: true });
+  assert.equal(del.status, 200, del.text);
+  const td0 = (await api('GET', `index.php/tasks/${d0.id}`)).json.task;
+  assert.deepEqual(td0.depends_on, []);
+  assert.equal(td0.blocked_by.length, 0);
+  const s2 = await streamAfter(mark2);
+  assert.match(s2, /dependency_removed/);
+});
+
 test('Tiempo real: stream SSE entrega eventos con id y la cola de QA lista lo que está en revisión', async () => {
   const t = await newTask();
   const before = await fetch(`${BASE}/api/stream?after=0`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}` } });
@@ -226,9 +318,10 @@ test('Tiempo real: stream SSE entrega eventos con id y la cola de QA lista lo qu
 test('Tiempo real: Last-Event-ID reanuda sin duplicar, el stream aísla por proyecto y la cola trae PR, DoD y paginación', async () => {
   const sse = async (qs, headers = {}) => {
     const r = await fetch(`${BASE}/api/stream${qs}`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}`, ...headers } });
-    assert.equal(r.status, 200);
+    assert.equal(r.status, 200, `${qs} -> ${r.status}`);
     const text = await r.text();
-    return { text, ids: [...text.matchAll(/^id: (\d+)$/gm)].map((m) => Number(m[1])) };
+    // Solo los ids de eventos del tablero: el "id:" inicial sin datos es el punto de partida, no un evento
+    return { text, ids: [...text.matchAll(/^id: (\d+)\nevent: board$/gm)].map((m) => Number(m[1])) };
   };
   const start = await sse('?after=0');
   const baseline = Math.max(0, ...start.ids);
@@ -258,10 +351,14 @@ test('Tiempo real: Last-Event-ID reanuda sin duplicar, el stream aísla por proy
   await action('update_task_status', { task_id: otherId, status: 'en_progreso', client: 'web' });
   const own = await sse(`?after=${baseline}`);
   assert.ok(!own.text.includes(otherId), 'el stream del proyecto activo no debe filtrar eventos de otro proyecto');
-  const foreign = await sse(`?project=${encodeURIComponent(p2Id)}&after=${baseline}`);
+  // Otro proyecto: solo el panel web (con su prueba); un token de vista o un agente reciben 409
+  const denied = await fetch(`${BASE}/api/stream?project=${encodeURIComponent(p2Id)}&after=${baseline}`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}` } });
+  assert.equal(denied.status, 409);
+  await denied.body?.cancel();
+  const foreign = await sse(`?project=${encodeURIComponent(p2Id)}&after=${baseline}`, { Authorization: `Bearer ${TOKEN}`, 'X-AgileForge-Web-Proof': WEB_PROOF });
   assert.ok(foreign.text.includes(otherId), 'el stream del otro proyecto debe tener su evento');
   assert.ok(!foreign.text.includes(t.id), 'el stream del otro proyecto no debe ver historias del proyecto por defecto');
-  const missing = await fetch(`${BASE}/api/stream?project=no-existe-xyz`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}` } });
+  const missing = await fetch(`${BASE}/api/stream?project=no-existe-xyz`, { headers: { Authorization: `Bearer ${TOKEN}`, 'X-AgileForge-Web-Proof': WEB_PROOF } });
   assert.equal(missing.status, 404);
   await missing.text();
 
@@ -340,7 +437,13 @@ test('Trazas OTel: raíz invoke_agent con upsert, spans de otro proyecto descart
   const r = spans.find((s) => s.spanId === root);
   assert.equal(r.endTimeUnixNano, String(now + 7000000n));
   assert.equal(r.kind, 1);
-  assert.equal(spans.find((s) => s.spanId === child.span_id).parentSpanId, root);
+  const c = spans.find((s) => s.spanId === child.span_id);
+  assert.equal(c.parentSpanId, root);
+  assert.equal(c.kind, 1, 'execute_tool corre en el proceso del agente: INTERNAL');
+  assert.deepEqual(c.status, { code: 0 }, 'éxito = UNSET según la especificación OTel');
+  assert.equal(g.json.summary.truncated, false);
+  assert.equal(g.json.summary.exported, 2);
+  assert.ok(g.json.summary.wall_ms >= 6, 'wall_ms cubre del inicio del raíz a su fin alargado');
   assert.equal(g.json.summary.tool_calls, 1, 'el raíz no cuenta como llamada a herramienta');
   assert.ok(g.json.summary.tools.get_task, g.text);
 
@@ -411,6 +514,61 @@ test('ToolTracer: hijos con parent del raíz invoke_agent, atributos OTel GenAI/
   assert.equal(posts[1][1].spans.length, 2, 'raíz actualizado + nuevo hijo');
 });
 
+test('ToolTracer: trace nuevo tras 30 min sin llamadas, reintento acotado y gen_ai.tool.call.id', async () => {
+  const { ToolTracer, TRACE_IDLE_MS, MAX_TRIES, instrumentTools } = await import(pathToFileURL(path.join(ROOT, 'mcp-server', 'dist', 'tools', 'spans.js')).href);
+  let clock = 1_000_000;
+  let fail = 0;
+  const posts = [];
+  const client = { cfg: { client: 'claude-code' }, post: async (p, body) => { if (fail > 0) { fail--; throw new Error('panel caído'); } posts.push(body); return {}; } };
+  const tracer = new ToolTracer(client, 'backend_architect', () => clock);
+  const ns = () => (BigInt(clock) * 1000000n).toString();
+  tracer.record('get_task', 'HU-1', ns(), false, 'req-7');
+  await tracer.flush();
+  const first = posts[0].spans;
+  assert.equal(first[1].attributes['gen_ai.tool.call.id'], 'req-7');
+  assert.equal(first[0].name, 'invoke_agent backend_architect');
+
+  // Otra llamada dentro de la ventana: mismo trace
+  clock += TRACE_IDLE_MS - 1;
+  tracer.record('heartbeat_task', 'HU-1', ns(), false);
+  await tracer.flush();
+  assert.equal(posts[1].spans[1].trace_id, first[0].trace_id);
+  assert.equal(posts[1].spans[1].attributes['gen_ai.tool.call.id'], posts[1].spans[1].span_id, 'sin requestId usa el span_id');
+
+  // Pasada la inactividad: trace y raíz nuevos
+  clock += TRACE_IDLE_MS + 1;
+  tracer.record('get_task', 'HU-1', ns(), false);
+  await tracer.flush();
+  const rotated = posts[2].spans;
+  assert.notEqual(rotated[0].trace_id, first[0].trace_id);
+  assert.equal(rotated[1].parent_span_id, rotated[0].span_id);
+
+  // Panel caído: el hijo se reintenta y llega cuando vuelve; tras MAX_TRIES fallos se descarta
+  fail = 1;
+  tracer.record('claim_task', 'HU-1', ns(), false);
+  await tracer.flush();
+  assert.equal(posts.length, 3, 'el primer envío falló');
+  await tracer.flush();
+  assert.equal(posts.length, 4);
+  assert.ok(posts[3].spans.some((s) => s.attributes['gen_ai.tool.name'] === 'claim_task'), 'reintentado tras el fallo');
+  fail = MAX_TRIES;
+  tracer.record('add_comment', 'HU-1', ns(), false);
+  for (let i = 0; i < MAX_TRIES; i++) await tracer.flush();
+  await tracer.flush();
+  assert.ok(!posts.slice(4).some((b) => b.spans.some((s) => s.attributes['gen_ai.tool.name'] === 'add_comment')));
+  assert.ok(tracer.dropped >= 1);
+
+  // instrumentTools pasa el requestId del SDK como gen_ai.tool.call.id
+  const registered = {};
+  const server = { registerTool: (name, cfg, h) => { registered[name] = h; } };
+  instrumentTools(server, tracer);
+  server.registerTool('get_task', {}, async () => ({ content: [] }));
+  await registered.get_task({ task_id: 'HU-2' }, { requestId: 42 });
+  await tracer.flush();
+  const last = posts[posts.length - 1].spans.find((s) => s.task_id === 'HU-2' && s.parent_span_id);
+  assert.equal(last.attributes['gen_ai.tool.call.id'], '42');
+});
+
 test('Spec por historia: se guarda con hash y la deriva aparece si cambian los requisitos tras aprobar el plan', async () => {
   const t = await newTask();
   assert.equal((await api('POST', `tasks/${t.id}/spec`, { client: 'web' })).status, 422);
@@ -439,7 +597,38 @@ test('Spec por historia: se guarda con hash y la deriva aparece si cambian los r
   await api('POST', `tasks/${t.id}/spec`, { client: 'web', requirements: 'R1: pagar con tarjeta y PayPal' });
   const after = (await api('GET', `index.php/tasks/${t.id}`)).json.task;
   assert.equal(after.spec_drift.ok, false, JSON.stringify(after.spec_drift));
-  assert.ok(after.spec_drift.issues.some((i) => i.type === 'spec_changed_after_plan'));
+  const changed = after.spec_drift.issues.find((i) => i.type === 'spec_changed_after_plan')?.changed;
+  assert.ok(changed?.requirements, 'la deriva dice qué campo cambió frente al plan aprobado');
+  assert.deepEqual(changed.tasks?.removed, ['tabla', 'endpoint']);
+});
+
+test('Spec: solo el agente con el lock la edita, reenvío idéntico no versiona, tipos validados y plan sin spec también deriva', async () => {
+  const t = await newTask();
+  assert.equal((await action('claim_task', { task_id: t.id, ...A })).status, 200);
+  const foreign = await api('POST', `tasks/${t.id}/spec`, { ...B, requirements: 'R1: intruso' });
+  assert.equal(foreign.status, 403, foreign.text);
+  assert.equal((await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 123 })).status, 422);
+  assert.equal((await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1', tasks: [42] })).status, 422);
+  assert.equal((await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1', decision_ids: [7] })).status, 422);
+  assert.equal((await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1', tasks: 'no-lista' })).status, 422);
+
+  // Plan aprobado sin spec: añadir una después es deriva (antes pasaba desapercibido)
+  assert.equal((await api('POST', `tasks/${t.id}/plan`, { ...A, summary: 'Plan sin spec previa', steps: ['uno'] })).status, 200);
+  assert.equal((await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'web' })).status, 200);
+  const first = await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1: exportar CSV', tasks: ['csv'] });
+  assert.equal(first.status, 200, first.text);
+  assert.ok(first.json.drift.issues.some((i) => i.type === 'spec_changed_after_plan'), JSON.stringify(first.json.drift));
+  const again = await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1: exportar CSV', tasks: ['csv'] });
+  assert.equal(again.json.unchanged, true);
+  assert.equal(again.json.spec.version, first.json.spec.version, 'mismo contenido no sube la versión');
+  assert.equal((await api('POST', `tasks/${t.id}/spec-task`, { ...B, index: 0, done: true })).status, 403);
+  assert.equal((await api('POST', `tasks/${t.id}/spec-task`, { ...A, index: 0, done: true })).status, 200);
+
+  // ADR propuesta (no aceptada) avisa sin bloquear
+  const code = `ADR-P${hex(6)}`;
+  assert.equal((await api('POST', 'decisions', { id: code, title: 'Formato CSV', decision: 'RFC 4180', status: 'proposed' })).status, 201);
+  const prop = await api('POST', `tasks/${t.id}/spec`, { ...A, requirements: 'R1: exportar CSV', tasks: ['csv'], decision_ids: [code] });
+  assert.ok(prop.json.drift.issues.some((i) => i.type === 'decision_not_accepted' && i.severity === 'warning'), JSON.stringify(prop.json.drift));
 });
 
 test('Spec ligada a ADR: ADR derogada o de otro proyecto es deriva y bloquea la entrega salvo reconocimiento', async () => {
@@ -468,6 +657,16 @@ test('Spec ligada a ADR: ADR derogada o de otro proyecto es deriva y bloquea la 
   const ev = (await api('GET', `index.php/tasks/${t.id}`)).json.task;
   assert.match(ev.review_evidence?.acknowledge_drift ?? '', /deroga/, 'el reconocimiento queda en la evidencia para QA');
   assert.equal(ev.review_evidence.spec_drift.ok, false);
+  // En revisión el agente ya no puede reescribir la spec para borrar la deriva
+  const late = await api('POST', `tasks/${t.id}/spec`, { requirements: 'R1: cobrar (reescrito)' });
+  assert.equal(late.status, 409, late.text);
+  // QA tampoco aprueba con deriva sin dejar por escrito por qué la acepta
+  const noNote = await action('review_task', { task_id: t.id, decision: 'approve', checklist: ['DoD verificada'], reviewer_role: 'qa_security_guard', verification: VERIFICATION });
+  assert.equal(noNote.status, 409, noNote.text);
+  assert.equal(noNote.json.reason, 'spec_drift');
+  await new Promise((r) => setTimeout(r, 2100));
+  const withNote = await action('review_task', { task_id: t.id, decision: 'approve', checklist: ['DoD verificada'], reviewer_role: 'qa_security_guard', verification: { ...VERIFICATION, drift_note: 'ADR derogada a propósito; la nueva se registra en el sprint.' } });
+  assert.equal(withNote.status, 200, withNote.text);
 
   // Una ADR homónima de otro proyecto no respalda la spec
   const origin = (await action('list_projects', {})).json.projects.find((p) => p.active)?.id;
@@ -504,12 +703,19 @@ test('Exportación: AGENTS.md, Agent Skills válidos y una Agent Card A2A honest
     assert.ok(fm[1].length <= 64);
     const desc = JSON.parse(fm[2]);
     assert.ok(desc.length > 0 && desc.length <= 1024);
+    assert.match(desc, /[úu]sal[oa]|use (it|this|when)/i, `la descripción de ${dir} dice cuándo usarla`);
   }
 
-  // Una sola tarjeta en la ruta well-known de A2A, con los campos de descubrimiento y sin endpoint inventado
-  const cards = r.json.files.filter((f) => f.path.startsWith('.well-known/'));
-  assert.deepEqual(cards.map((f) => f.path), ['.well-known/agent-card.json']);
+  // Una sola tarjeta A2A de descubrimiento, fuera de .well-known (no hay servidor A2A que anunciar)
+  assert.ok(!paths.some((p) => p.startsWith('.well-known/')), 'no publica en .well-known');
+  const cards = r.json.files.filter((f) => f.path === '.agents/agileforge-team.json');
+  assert.equal(cards.length, 1);
   const card = JSON.parse(cards[0].content);
+  const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
+  assert.equal(card.version, pkg.version, 'la versión sale de package.json');
+  for (const k of ['securitySchemes', 'security']) assert.equal(card[k], undefined, `sin ${k}: no hay endpoint que proteger`);
+  assert.equal(card.capabilities.stateTransitionHistory, undefined);
+  assert.doesNotMatch(cards[0].content, /\\\//, 'barras sin escapar');
   for (const k of ['protocolVersion', 'name', 'description', 'version', 'capabilities', 'defaultInputModes', 'defaultOutputModes', 'skills']) {
     assert.ok(card[k] !== undefined, `falta ${k}`);
   }
@@ -522,7 +728,10 @@ test('Exportación: AGENTS.md, Agent Skills válidos y una Agent Card A2A honest
 
   const all = r.json.files.map((f) => f.content).join('\n');
   assert.ok(!all.includes(TOKEN), 'la exportación filtra el token');
-  assert.equal((await api('GET', 'export/agents?project=no-existe-xyz')).status, 404);
+  assert.equal((await api('GET', 'export/agents?project=no-existe-xyz')).status, 409, 'un agente solo exporta el proyecto activo');
+  const webExport = await fetch(`${BASE}/api/export/agents?project=no-existe-xyz`, { headers: { Authorization: `Bearer ${TOKEN}`, 'X-AgileForge-Web-Proof': WEB_PROOF } });
+  assert.equal(webExport.status, 404);
+  await webExport.body?.cancel();
 });
 
 test('Panel en vivo: el parser SSE separa eventos completos y conserva el resto a medias', async () => {
@@ -583,6 +792,87 @@ test('Panel en vivo: el cliente reanuda con Last-Event-ID, pide su proyecto, no 
   delete globalThis.__afFetch;
 });
 
+test('Tiempo real: el stream marca su punto de partida, pide retry largo en el servidor embebido y avisa con reset si la base cambió', async () => {
+  const get = async (headers = {}, qs = '') => {
+    const r = await fetch(`${BASE}/api/stream${qs}`, { headers: { Authorization: `Bearer ${VIEW_TOKEN}`, ...headers } });
+    assert.equal(r.status, 200);
+    return r.text();
+  };
+  // Cliente nuevo sin eventos pendientes: recibe igualmente el id desde el que debe reanudar
+  const fresh = await get();
+  const m = fresh.match(/^retry: (\d+)\nid: (\d+)\n\n/);
+  assert.ok(m, `el stream debe empezar con retry e id: ${fresh.slice(0, 80)}`);
+  assert.equal(m[1], '5000', 'el servidor embebido (un solo hilo) pide reconectar sin prisa');
+  assert.ok(!fresh.includes('event: reset'));
+  // Last-Event-ID mayor que el último evento: la base es otra; reset con el id válido y sin eventos viejos
+  const reset = await get({ 'Last-Event-ID': '999999999' });
+  const r = reset.match(/^id: (\d+)\nevent: reset\ndata: (.+)$/m);
+  assert.ok(r, 'debe llegar un evento reset');
+  assert.equal(JSON.parse(r[2]).type, 'reset');
+  assert.equal(r[1], m[2], 'el reset reanuda desde el último evento real');
+});
+
+test('Panel en vivo: el cliente guarda el id de partida, respeta retry y Retry-After, libera respuestas fallidas y propaga reset', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(path.join(ROOT, 'assets', 'js', 'realtime.js'), 'utf8')
+    .replace(/^import .*$/m, 'const apiFetch = (u, o) => globalThis.__afFetch2(u, o);');
+  const mod = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+  const p = mod.parseSseChunk('retry: 5000\nid: 12\n\n: ping\n\n');
+  assert.deepEqual([p.events.length, p.lastId, p.retry], [0, '12', 5000], 'un bloque solo con id fija el punto de partida');
+
+  const calls = [];
+  let cancelled = false;
+  globalThis.__afFetch2 = (url, opts) => {
+    calls.push({ at: Date.now(), lastId: opts.headers['Last-Event-ID'] || null });
+    if (calls.length === 1) {
+      const body = new ReadableStream({ start() {}, cancel() { cancelled = true; } });
+      return Promise.resolve(new Response(body, { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } }));
+    }
+    const text = calls.length === 2
+      ? 'retry: 1500\nid: 40\n\nid: 41\nevent: reset\ndata: {"type":"reset","id":41}\n\n'
+      : 'retry: 1500\nid: 41\n\n';
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(text)); c.close(); } });
+    return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+  };
+  const doc = { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} };
+  const events = [];
+  const statuses = [];
+  const stop = mod.connectBoardStream({ onEvent: (e) => events.push(e), onStatus: (v) => statuses.push(v), doc });
+  const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+  await wait(3000);
+  stop();
+  delete globalThis.__afFetch2;
+  assert.ok(cancelled, 'la respuesta 503 se cancela para liberar la conexión');
+  assert.ok(calls.length >= 3, `debe reconectar tras el 503 y tras el cierre normal (${calls.length})`);
+  assert.ok(calls[1].at - calls[0].at >= 900, 'respeta Retry-After: 1');
+  assert.ok(calls[2].at - calls[1].at >= 1400, 'respeta el retry: 1500 del servidor tras el cierre normal');
+  assert.equal(calls[2].lastId, '41', 'reanuda desde el id del reset');
+  assert.deepEqual(events, [{ type: 'reset' }], 'el reset llega al panel para que recargue');
+  assert.deepEqual(statuses, [true, false], 'el 503 no marca en vivo, el cierre normal no lo tumba y stop() sí');
+});
+
+test('Panel: la insignia de la cola de QA cuenta todo el tablero y separa lo que espera tu firma', async () => {
+  const fs = await import('node:fs');
+  const stubs = 'const appData = {}; const apiFetch = () => {}; const escapeHtml = (s) => String(s); const jsArg = (s) => JSON.stringify(s);'
+    + ' const localTime = () => ""; const showToast = () => {}; const tr = (k, f) => f; const roleLabel = (r) => String(r);'
+    + ' const avatarFor = () => ""; const statusLabel = (s) => s; const priorityLabel = (p) => p; const normalizePriority = (p) => p;'
+    + ' const roleCan = () => true; const teamRoles = () => [];';
+  const src = fs.readFileSync(path.join(ROOT, 'assets', 'js', 'kanban.js'), 'utf8').replace(/^import .*$/gm, '');
+  const mod = await import('data:text/javascript;base64,' + Buffer.from(stubs + '\n' + src).toString('base64'));
+  const cls = new Set(['hidden']);
+  const el = { textContent: '', title: '', attrs: {}, classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) }, setAttribute(k, v) { this.attrs[k] = v; } };
+  const res = mod.renderQaQueueBadge([
+    { status: 'revision' }, { status: 'revision', review_evidence: {} }, { status: 'revision', review_evidence: { qa_approved: { by: 'qa' } } },
+    { status: 'backlog' }, { status: 'completada', review_evidence: { qa_approved: {} } },
+  ], el);
+  assert.deepEqual(res, { pending: 2, signoff: 1 });
+  assert.ok(!cls.has('hidden'));
+  assert.equal(el.textContent, 'QA 2 · ✍️ 1');
+  assert.match(el.attrs['aria-label'], /2 por auditar QA · 1 esperan tu firma/);
+  mod.renderQaQueueBadge([{ status: 'backlog' }], el);
+  assert.ok(cls.has('hidden') && el.textContent === '', 'sin nada en revisión la insignia se oculta');
+});
+
 test('Vistas MCP App: la tarjeta pinta DoD, presupuesto, spec y traza escapando el HTML', async () => {
   const ui = await import('../mcp-server/dist/ui-app.js');
   assert.deepEqual(ui.parseDod('- [x] Tests verdes\n* Docs\n1. Revisión QA\n\n'), [
@@ -593,11 +883,15 @@ test('Vistas MCP App: la tarjeta pinta DoD, presupuesto, spec y traza escapando 
     budget: { state: 'warning', task: { budget_usd: 1, spent_usd: 0.85, ratio: 0.85, remaining_usd: 0.15, state: 'warning' }, messages: [] },
     spec: { requirements: 'R1', design: '', tasks: [{ title: 'paso', done: false }], decision_ids: [], hash: 'abc', version: 1 },
     spec_drift: { ok: false, errors: 1, issues: [{ severity: 'error', type: 'drift', message: 'cambió' }] },
-  }, { summary: { spans: 3, errors: 0, wall_ms: 120, tools: { claim_task: 1 }, input_tokens: 10, output_tokens: 5, cost_usd: 0.01 } });
+  }, { summary: { spans: 3, errors: 0, wall_ms: 120, tools: { claim_task: { calls: 2, errors: 1, total_ms: 40 }, viejo: 3 }, input_tokens: 10, output_tokens: 5, cost_usd: 0.01 } });
   assert.ok(!html.includes('<script>alert(1)'), 'el título se escapa');
   assert.ok(html.includes('&lt;script&gt;'));
   assert.ok(html.includes('role="progressbar"'), 'el presupuesto es accesible');
   assert.ok(html.includes('cambió'), 'la deriva de la spec aparece');
+  assert.ok(!html.includes('[object Object]'), 'la tabla de herramientas no pinta objetos');
+  assert.ok(html.includes('<td>claim_task</td><td>2</td><td>1</td><td>40</td>'), 'llamadas, errores y ms por herramienta');
+  assert.ok(html.includes('<td>viejo</td><td>3</td>'), 'formato antiguo (número) se trata como llamadas');
+  assert.match(html, /Content-Security-Policy" content="default-src 'none'/, 'la vista declara CSP');
   const empty = ui.renderCardHtml({ id: 'T-2', title: 'x' }, null);
   assert.ok(empty.length > 100, 'sin datos se pintan estados vacíos');
   const meet = ui.renderMeetingHtml({ title: 'Daily', turns: [{ role_id: 'pm', name: 'PM', statement: '<b>hola</b>', timestamp: '10:00' }], action_items: ['A'] });
@@ -659,6 +953,83 @@ test('Vista MCP App de get_task: handshake ui/initialize y pinta el tool-result 
   assert.match(root.textContent, /No se pudo cargar la historia: Error: 404/);
   onMessage({ source: parent, data: { jsonrpc: '2.0', id: 99, method: 'ui/resource-teardown', params: {} } });
   assert.ok(sent.some((m) => m.id === 99 && m.result), 'responde al teardown');
+});
+
+test('Vista MCP App: aplica el tema del host, fija su origen y carga la traza con tools/call', async () => {
+  const ui = await import('../mcp-server/dist/ui-app.js');
+  const vm = await import('node:vm');
+  const script = /<script>([\s\S]*)<\/script>/.exec(ui.renderCardViewHtml())[1];
+  const mk = (tag) => ({
+    tag, children: [], attrs: {}, style: {}, className: '', _text: '',
+    set textContent(v) { this._text = v; this.children = []; },
+    get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); },
+    appendChild(c) { this.children.push(c); return c; },
+    replaceChildren(...c) { this.children = c; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+  });
+  const root = mk('div');
+  const vars = {};
+  const htmlEl = { scrollHeight: 200, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, style: { setProperty: (k, v) => { vars[k] = v; } } };
+  const sent = [];
+  const targets = [];
+  let onMessage = null;
+  const parent = { postMessage: (m, o) => { sent.push(m); targets.push(o); } };
+  const win = { parent, addEventListener: (t, fn) => { if (t === 'message') onMessage = fn; } };
+  vm.runInNewContext(script, { window: win, document: { getElementById: () => root, createElement: mk, documentElement: htmlEl } });
+  const ORIGIN = 'https://host.example';
+  const init = sent.find((m) => m.method === 'ui/initialize');
+  onMessage({ source: parent, origin: ORIGIN, data: { jsonrpc: '2.0', id: init.id, result: {
+    protocolVersion: '2026-01-26', hostCapabilities: { serverTools: {} },
+    hostContext: { theme: 'light', styles: { variables: { '--color-background-primary': '#fafafa', '--color-text-primary': 'red;}body{x' } } },
+  } } });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(htmlEl.attrs['data-theme'], 'light', 'aplica hostContext.theme');
+  assert.equal(vars['--bg'], '#fafafa', 'mapea las variables de estilo del host');
+  assert.ok(!('--fg' in vars), 'descarta valores con inyección CSS');
+  assert.equal(targets[targets.length - 1], ORIGIN, 'tras fijar el origen, postMessage ya no usa *');
+  onMessage({ source: parent, origin: ORIGIN, data: { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'dark' } } });
+  assert.equal(htmlEl.attrs['data-theme'], 'dark', 'reacciona a host-context-changed');
+  onMessage({ source: parent, origin: 'https://evil.example', data: { jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { theme: 'light' } } });
+  assert.equal(htmlEl.attrs['data-theme'], 'dark', 'ignora mensajes de otro origen');
+  onMessage({ source: parent, origin: ORIGIN, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { task: { id: 'US-1', title: 't' } } } } });
+  assert.match(root.textContent, /Cargando la traza/);
+  const call = sent.find((m) => m.method === 'tools/call');
+  assert.deepEqual(JSON.parse(JSON.stringify(call.params)), { name: 'get_task_trace', arguments: { task_id: 'US-1', summary_only: true } });
+  onMessage({ source: parent, origin: ORIGIN, data: { jsonrpc: '2.0', id: call.id, result: { structuredContent: { summary: { spans: 4, errors: 1, wall_ms: 90, tools: { claim_task: { calls: 3, errors: 1, total_ms: 50 } } } } } } });
+  await new Promise((r) => setTimeout(r, 0));
+  const text = root.textContent;
+  assert.ok(text.includes('4 spans · 1 errores · 90 ms'), text);
+  assert.ok(text.includes('claim_task3150'), 'tabla con llamadas, errores y ms');
+});
+
+test('Vista MCP App: sin serverTools remite a get_task_trace y un fallo de la traza se muestra', async () => {
+  const ui = await import('../mcp-server/dist/ui-app.js');
+  const vm = await import('node:vm');
+  const script = /<script>([\s\S]*)<\/script>/.exec(ui.renderCardViewHtml())[1];
+  const mk = () => ({ children: [], attrs: {}, style: {}, className: '', _text: '',
+    set textContent(v) { this._text = v; this.children = []; },
+    get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); },
+    appendChild(c) { this.children.push(c); return c; }, replaceChildren(...c) { this.children = c; }, setAttribute(k, v) { this.attrs[k] = v; } });
+  const run = (caps) => {
+    const root = mk(); const sent = []; let on = null;
+    const parent = { postMessage: (m) => sent.push(m) };
+    vm.runInNewContext(script, { window: { parent, addEventListener: (t, fn) => { on = fn; } }, document: { getElementById: () => root, createElement: mk, documentElement: { scrollHeight: 1 } } });
+    const init = sent.find((m) => m.method === 'ui/initialize');
+    on({ source: parent, data: { jsonrpc: '2.0', id: init.id, result: { hostCapabilities: caps } } });
+    return { root, sent, on: (d) => on({ source: parent, data: d }) };
+  };
+  const a = run({});
+  await new Promise((r) => setTimeout(r, 0));
+  a.on({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { task: { id: 'US-2', title: 't' } } } });
+  assert.match(a.root.textContent, /Pide get_task_trace en el chat/);
+  assert.ok(!a.sent.some((m) => m.method === 'tools/call'));
+  const b = run({ serverTools: {} });
+  await new Promise((r) => setTimeout(r, 0));
+  b.on({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { structuredContent: { task: { id: 'US-3', title: 't' } } } });
+  const call = b.sent.find((m) => m.method === 'tools/call');
+  b.on({ jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'sin permiso' } });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.match(b.root.textContent, /No se pudo leer la traza: sin permiso/);
 });
 
 test('Vista MCP App: get_task declara _meta.ui.resourceUri y el recurso estático existe', async () => {

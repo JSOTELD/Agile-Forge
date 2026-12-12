@@ -240,8 +240,32 @@ export function renderKanban() {
         if (el) el.textContent = `${total} pts`;
     });
 
+    renderQaQueueBadge(tasks);
+
     if (window.renderSprintBanner) window.renderSprintBanner();
     renderActivityFeed();
+}
+
+/**
+ * Insignia de la cola de QA en la columna Revisión. Cuenta todo el tablero, no solo lo filtrado:
+ * pendientes de auditar (sin qa_approved) y, aparte, las que QA ya aprobó y esperan la firma humana.
+ */
+export function renderQaQueueBadge(tasks, el = globalThis.document?.getElementById('col-qa-revision')) {
+    if (!el) return { pending: 0, signoff: 0 };
+    let pending = 0;
+    let signoff = 0;
+    for (const t of tasks || []) {
+        if (t.status !== 'revision') continue;
+        if (t.review_evidence?.qa_approved) signoff++;
+        else pending++;
+    }
+    const hidden = pending === 0 && signoff === 0;
+    el.classList.toggle('hidden', hidden);
+    el.textContent = hidden ? '' : `${tr('qa_queue_badge', 'QA')} ${pending}${signoff ? ` · ✍️ ${signoff}` : ''}`;
+    const tip = `${pending} ${tr('qa_queue_tip', 'por auditar QA')}${signoff ? ` · ${signoff} ${tr('qa_signoff_tip', 'esperan tu firma')}` : ''}`;
+    el.title = hidden ? '' : tip;
+    el.setAttribute('aria-label', hidden ? '' : tip);
+    return { pending, signoff };
 }
 
 export function renderActivityFeed() {

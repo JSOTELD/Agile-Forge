@@ -467,7 +467,12 @@ class BoardService
             return $task;
         }
 
-        Database::transaction(function (PDO $pdo) use ($id, $set, $params, $changes, $client, $actor) {
+        $prevStatus = (string)($task['status'] ?? '');
+        Database::transaction(function (PDO $pdo) use ($id, $set, $params, $changes, $client, $actor, &$prevStatus) {
+            $ps = $pdo->prepare("SELECT status FROM tasks WHERE id = ?");
+            $ps->execute([$id]);
+            $prevStatus = (string)($ps->fetchColumn() ?: $prevStatus);
+            $ps->closeCursor();
             if ($client !== 'web') {
                 // Re-chequeo dentro de la transacción: otro director pudo tomar la historia entre la lectura y el UPDATE
                 $st = $pdo->prepare("SELECT id, status, locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
@@ -492,7 +497,7 @@ class BoardService
             $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, ?, ?)")
                 ->execute([$id, $actor, $client, $type, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
             if (isset($changes['status'])) {
-                $this->repo->fireColumnTriggers($pdo, $id, (string)$changes['status'], $actor, $client);
+                $this->repo->fireColumnTriggers($pdo, $id, (string)$changes['status'], $actor, $client, $prevStatus);
             }
         });
 
@@ -506,6 +511,8 @@ class BoardService
             throw new InvalidArgumentException("La historia {$id} no existe");
         }
         Database::transaction(function (PDO $pdo) use ($id) {
+            // Las historias que dependían de ésta no deben quedar bloqueadas por una dependencia que ya no existe
+            $this->repo->dropDependency($pdo, $id);
             $pdo->prepare("DELETE FROM comments WHERE task_id = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM task_events WHERE task_id = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM agent_spans WHERE task_id = ?")->execute([$id]);

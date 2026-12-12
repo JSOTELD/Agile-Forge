@@ -83,15 +83,26 @@ function install() {
       console.log(`✓ El hook ya estaba instalado: ${file}`);
       return 0;
     }
-    // Hook ajeno: se encadena sin borrarlo
-    fs.writeFileSync(file, `${cur.replace(/\s*$/, '\n')}${MARK}\nnode "${script}" || exit 1\n`);
-    console.log(`✓ Guard añadido al final del hook existente: ${file}`);
+    // Hook ajeno: el guard va justo tras el shebang. Al final no se ejecutaría si el hook termina con exit 0.
+    const lines = cur.split('\n');
+    const at = lines[0].startsWith('#!') ? 1 : 0;
+    lines.splice(at, 0, MARK, `node "${script}" || exit 1`);
+    fs.writeFileSync(file, lines.join('\n'));
+    console.log(`✓ Guard añadido al principio del hook existente: ${file}`);
+    strictNote();
     return 0;
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, body, { mode: 0o755 });
   console.log(`✓ Hook pre-commit instalado: ${file}`);
+  strictNote();
   return 0;
+}
+
+function strictNote() {
+  if (process.env.AGILEFORGE_GUARD_STRICT !== '1') {
+    console.log('· Si el panel no responde, el guard avisa y deja pasar el commit. Para bloquearlo: AGILEFORGE_GUARD_STRICT=1.');
+  }
 }
 
 function uninstall() {
@@ -106,12 +117,45 @@ function uninstall() {
     console.log('· El hook pre-commit no es del guard; no se toca.');
     return 0;
   }
-  lines.splice(i, 2);
+  lines.splice(i, 2); // la marca y la línea "node ... || exit 1" que la sigue
   const rest = lines.join('\n').trim();
   if (rest === '' || rest === '#!/bin/sh') fs.unlinkSync(file);
   else fs.writeFileSync(file, `${rest}\n`);
   console.log(`✓ Guard retirado de ${file}`);
   return 0;
+}
+
+/** Proyecto del worktree: AGILEFORGE_PROJECT o `git config agileforge.project` (lo fija npm run worktree -- create). */
+function ownProject() {
+  if (process.env.AGILEFORGE_PROJECT) return process.env.AGILEFORGE_PROJECT.trim() || null;
+  const r = spawnSync('git', ['config', '--get', 'agileforge.project'], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() || null : null;
+}
+
+/**
+ * Archivos preparados, relativos a la raíz. -z evita que git entrecomille rutas con espacios o tildes.
+ * Un renombrado cuenta por las dos rutas: borrar el original también toca un archivo que puede estar reservado.
+ */
+export function parseNameStatus(out) {
+  const parts = out.split('\0').filter((p) => p !== '');
+  const files = [];
+  for (let i = 0; i < parts.length; i++) {
+    const st = parts[i];
+    if (/^[RC]/.test(st)) {
+      files.push(parts[i + 1], parts[i + 2]);
+      i += 2;
+    } else {
+      files.push(parts[i + 1]);
+      i += 1;
+    }
+  }
+  return [...new Set(files.filter(Boolean))];
+}
+
+function stagedFiles() {
+  const r = spawnSync('git', ['diff', '--cached', '--name-status', '-M', '-z', '--diff-filter=ACMRD'], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git diff --cached: ${(r.stderr || '').trim()}`);
+  return parseNameStatus(r.stdout);
 }
 
 function ownTask(opts) {
@@ -125,10 +169,7 @@ async function check(opts) {
   let files = opts.files;
   if (!files) {
     // Rutas relativas a la raíz del repositorio, igual que las reserva reserve_files
-    files = git('diff', '--cached', '--name-only', '--diff-filter=ACMRD')
-      .split('\n')
-      .map((f) => f.trim())
-      .filter(Boolean);
+    files = stagedFiles();
   }
   if (files.length === 0) return 0;
 
@@ -140,7 +181,11 @@ async function check(opts) {
     console.error(`⚠ Guard de reservas: ${e.message}`);
     return strict ? 1 : 0;
   }
+  if (!conn.agentId || !conn.agentKey) {
+    console.error('⚠ Guard de reservas: falta la identidad del agente (AGILEFORGE_AGENT_ID / AGILEFORGE_AGENT_KEY). Tus propias reservas contarán como ajenas.');
+  }
   const taskId = ownTask(opts);
+  const project = ownProject();
   const conflicts = [];
   let released = 0;
   let taskVerified = null;
@@ -148,6 +193,7 @@ async function check(opts) {
   for (let i = 0; i < files.length; i += BATCH) {
     const body = { client: 'git-hook', files: files.slice(i, i + BATCH) };
     if (taskId) body.task_id = taskId;
+    if (project) body.project = project;
     const r = await call(conn, 'POST', 'leases/check', body);
     if (r.status !== 200 || !r.json) {
       console.error(`⚠ Guard de reservas: no se pudo comprobar (${r.error}).${strict ? ' Commit detenido (AGILEFORGE_GUARD_STRICT=1).' : ' Se continúa.'}`);

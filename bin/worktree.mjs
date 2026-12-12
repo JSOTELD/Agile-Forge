@@ -4,20 +4,25 @@
  *
  *   npm run worktree -- create US-12 [--base main] [--dir ../wt-US-12] [--no-hook]
  *       Crea la rama story/us-12 en su propio worktree y la enlaza a la historia (link_git: branch + worktree_path).
- *       Fija `git config --worktree agileforge.task US-12` e instala el guard de reservas (pre-commit), así cada
- *       commit de esa carpeta se comprueba contra las reservas de la historia. La historia debe estar tomada
- *       (en_progreso) y, si se conoce el agente (AGILEFORGE_AGENT_ID), tomada por ese agente.
+ *       Fija `git config --worktree agileforge.task US-12` y `agileforge.project`, y apunta core.hooksPath del
+ *       worktree a una carpeta propia (dentro de su git-dir) donde instala el guard de reservas (pre-commit): solo
+ *       los commits de esa carpeta se comprueban contra las reservas de la historia; el repositorio principal y los
+ *       demás worktrees no se tocan. Los hooks que ya tuviera el repositorio se copian para no perderlos.
+ *       La historia debe estar tomada (en_progreso) y, si se conoce el agente (AGILEFORGE_AGENT_ID), por ese agente.
+ *       --base queda guardada en git_meta.base y es la rama destino del PR.
  *       Si el enlace con el tablero falla, deshace el worktree y la rama recién creada.
  *   npm run worktree -- pr US-12
- *       Sube la rama y abre un PR en BORRADOR con gh; lo enlaza a la historia (pr_url, pr_draft: true).
+ *       Sube la rama y abre un PR en BORRADOR con gh; lo enlaza a la historia (pr_url, pr_draft: true). Si la rama
+ *       ya tiene un PR abierto en GitHub, lo reutiliza. Solo con la historia en en_progreso o revision y tomada por ti.
  *   npm run worktree -- ready US-12
- *       Si la historia está completada (git_meta.pr_ready), saca el PR de borrador con gh pr ready. Idempotente.
+ *       Si QA aprobó ese mismo PR (git_meta.pr_ready y pr_ready_url == pr_url), lo saca de borrador. Idempotente.
  *   npm run worktree -- status US-12
  *       Muestra rama, worktree, PR y si QA ya lo dio por listo (sin tocar nada).
  *   npm run worktree -- remove US-12 [--force]
- *       Quita el worktree y borra worktree_path de la historia (la rama se conserva).
+ *       Quita el worktree (solo si de verdad es el de la rama story/<id>) y borra worktree_path (la rama se conserva).
  *
- * Requiere git; pr y ready requieren además GitHub CLI (gh) autenticado.
+ * Requiere git; pr y ready requieren además GitHub CLI (gh) autenticado. AGILEFORGE_GH cambia el binario de gh
+ * (un .mjs/.js se ejecuta con node; lo usan las pruebas).
  * Códigos de salida: 0 bien, 1 error, 2 la historia no está en el estado necesario (no tomada, QA pendiente).
  */
 import { spawnSync } from 'node:child_process';
@@ -27,6 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConnection, call } from './lib/af-api.mjs';
 
 const COMMANDS = ['create', 'pr', 'ready', 'status', 'remove'];
+const PR_URL = /https?:\/\/\S+\/pull\/\d+/;
 const USAGE = `Uso: npm run worktree -- <${COMMANDS.join('|')}> <ID-historia> [opciones]
 
   create US-12 [--base main] [--dir ../wt-US-12] [--no-hook]
@@ -67,8 +73,14 @@ export function parseArgs(argv) {
   return out;
 }
 
-function run(bin, args, { allowFail = false, cwd } = {}) {
-  const r = spawnSync(bin, args, { encoding: 'utf8', cwd });
+function run(bin, args, { allowFail = false, cwd, input } = {}) {
+  let cmd = bin;
+  let argv = args;
+  if (bin === 'gh' && process.env.AGILEFORGE_GH) {
+    const gh = process.env.AGILEFORGE_GH;
+    [cmd, argv] = /\.(m?js)$/.test(gh) ? [process.execPath, [gh, ...args]] : [gh, args];
+  }
+  const r = spawnSync(cmd, argv, { encoding: 'utf8', cwd, input });
   if (r.error) {
     if (allowFail) return { ok: false, out: '', err: r.error.message };
     fail(`${bin} no está disponible (${r.error.code || r.error.message}). Instálalo y vuelve a intentarlo.`);
@@ -90,6 +102,35 @@ export function gitMeta(task) {
   }
 }
 
+/** Compara rutas de worktree tal como las da git (C:/x/y) y Node (C:\\x\\y); sin mayúsculas en Windows. */
+export function samePath(a, b) {
+  const n = (p) => {
+    const r = path.resolve(String(p));
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return n(a) === n(b);
+}
+
+/** Lee `git worktree list --porcelain` y devuelve [{path, branch}]. */
+export function parseWorktrees(porcelain) {
+  const list = [];
+  let cur = null;
+  for (const line of String(porcelain).split('\n')) {
+    if (line.startsWith('worktree ')) {
+      cur = { path: line.slice(9).trim(), branch: null };
+      list.push(cur);
+    } else if (cur && line.startsWith('branch ')) cur.branch = line.slice(7).trim();
+  }
+  return list;
+}
+
+/** Rama destino del PR a partir de la base guardada: origin/main -> main; SHA o HEAD no sirven. */
+export function prBase(base) {
+  const b = String(base || '').replace(/^refs\/heads\//, '').replace(/^(?:refs\/remotes\/)?origin\//, '');
+  if (!b || b === 'HEAD' || /^[0-9a-f]{7,40}$/i.test(b)) return null;
+  return b;
+}
+
 async function main(argv) {
   const o = parseArgs(argv);
   if (o.help) {
@@ -101,6 +142,7 @@ async function main(argv) {
 
   const id = o.id;
   const branch = `story/${id.toLowerCase()}`;
+  if (!run('git', ['check-ref-format', '--branch', branch], { allowFail: true }).ok) fail(`La rama ${branch} no es un nombre válido para git.`);
   const topRes = run('git', ['rev-parse', '--show-toplevel'], { allowFail: true });
   if (!topRes.ok) fail('No estás dentro de un repositorio git. Entra en la carpeta del proyecto y repite.');
   const top = topRes.out;
@@ -123,20 +165,49 @@ async function main(argv) {
     return r.status === 200 ? null : r.error || `HTTP ${r.status}`;
   }
 
-  async function create() {
-    const task = await getTask();
-    if (task.status !== 'en_progreso') {
-      fail(`${id} está en '${task.status}': tómala antes (claim_task) para trabajar en su worktree.`, 2);
+  /** La historia debe estar en uno de esos estados y, si se conoce el agente, tomada por él. */
+  function requireOwn(task, states, what) {
+    if (!states.includes(task.status)) {
+      fail(`${id} está en '${task.status}': ${what} necesita ${states.join(' o ')} (tómala antes con claim_task).`, 2);
     }
     const owner = task.locked_agent || null;
     if (conn.agentId && owner && owner !== conn.agentId) {
-      fail(`${id} la tiene tomada otro agente: no se crea su worktree con tu identidad (${conn.agentId}).`, 2);
+      fail(`${id} la tiene tomada otro agente: no puedes hacer ${what} con tu identidad (${conn.agentId}).`, 2);
     }
     if (!conn.agentId) console.warn('! Sin AGILEFORGE_AGENT_ID: no se comprueba que la historia sea tuya.');
+  }
+
+  /** Hooks propios del worktree: core.hooksPath por worktree apuntando a <git-dir del worktree>/hooks. */
+  function worktreeHooks(dir) {
+    const gitDir = run('git', ['rev-parse', '--absolute-git-dir'], { cwd: dir, allowFail: true });
+    const common = run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dir, allowFail: true });
+    if (!gitDir.ok) return { ok: false, why: gitDir.err };
+    const hooksDir = path.join(gitDir.out, 'hooks');
+    fs.mkdirSync(hooksDir, { recursive: true });
+    // Hooks ya existentes del repositorio (sin los .sample): se copian para que el worktree no los pierda
+    const shared = run('git', ['config', '--get', 'core.hooksPath'], { cwd: top, allowFail: true });
+    const src = shared.ok && shared.out ? path.resolve(top, shared.out) : common.ok ? path.join(common.out, 'hooks') : null;
+    if (src && fs.existsSync(src) && !samePath(src, hooksDir)) {
+      for (const f of fs.readdirSync(src)) {
+        const from = path.join(src, f);
+        if (f.endsWith('.sample') || !fs.statSync(from).isFile()) continue;
+        fs.copyFileSync(from, path.join(hooksDir, f));
+      }
+    }
+    const set = run('git', ['config', '--worktree', 'core.hooksPath', hooksDir.replace(/\\/g, '/')], { cwd: dir, allowFail: true });
+    return set.ok ? { ok: true, hooksDir } : { ok: false, why: set.err };
+  }
+
+  async function create() {
+    const task = await getTask();
+    requireOwn(task, ['en_progreso'], 'crear su worktree');
 
     const dir = path.resolve(top, o.dir || path.join('..', `wt-${id}`));
     if (fs.existsSync(dir)) fail(`Ya existe ${dir}. Usa --dir para otra carpeta o: npm run worktree -- remove ${id}`);
     const base = o.base || run('git', ['rev-parse', '--abbrev-ref', 'HEAD']).out;
+    if (o.base && !run('git', ['rev-parse', '--verify', '--quiet', `${o.base}^{commit}`], { allowFail: true }).ok) {
+      fail(`--base ${o.base} no existe en este repositorio.`);
+    }
     const exists = run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).ok;
     if (exists) run('git', ['worktree', 'add', dir, branch]);
     else run('git', ['worktree', 'add', '-b', branch, dir, base]);
@@ -147,19 +218,29 @@ async function main(argv) {
       fail(`${why}\n  Se deshizo el worktree${exists ? '' : ' y la rama'}: no queda nada a medias.`);
     };
 
-    const err = await linkGit({ branch, worktree_path: dir });
+    const meta = { branch, worktree_path: dir };
+    const target = prBase(base);
+    if (target) meta.base = target;
+    const err = await linkGit(meta);
     if (err) rollback(`El tablero no aceptó el enlace (${err}).`);
 
-    // Config por worktree: cada carpeta sabe su historia sin pisar a las demás
+    // Config por worktree: cada carpeta sabe su historia y su proyecto sin pisar a las demás
     const cfg = run('git', ['config', 'extensions.worktreeConfig', 'true'], { allowFail: true });
+    if (!cfg.ok) console.warn(`! No se pudo activar extensions.worktreeConfig (${cfg.err}): la config por worktree no está disponible.`);
     const set = cfg.ok && run('git', ['config', '--worktree', 'agileforge.task', id], { cwd: dir, allowFail: true });
     if (!set || !set.ok) console.warn(`! No se pudo fijar agileforge.task en el worktree; usa AGILEFORGE_TASK_ID=${id}.`);
+    if (cfg.ok && task.project_id) run('git', ['config', '--worktree', 'agileforge.project', String(task.project_id)], { cwd: dir, allowFail: true });
 
     let hook = 'no instalado (--no-hook)';
-    if (o.hook) {
-      const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), 'guard-leases.mjs');
-      const h = spawnSync(process.execPath, [guard, '--install'], { cwd: dir, encoding: 'utf8' });
-      hook = h.status === 0 ? 'guard de reservas activo (pre-commit)' : `no se pudo instalar: ${(h.stderr || h.stdout || '').trim()}`;
+    if (o.hook && !cfg.ok) hook = 'no instalado: sin config por worktree el hook acabaría en todo el repositorio';
+    else if (o.hook) {
+      const wh = worktreeHooks(dir);
+      if (!wh.ok) hook = `no instalado: no se pudo fijar core.hooksPath del worktree (${wh.why})`;
+      else {
+        const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), 'guard-leases.mjs');
+        const h = spawnSync(process.execPath, [guard, '--install'], { cwd: dir, encoding: 'utf8' });
+        hook = h.status === 0 ? `guard de reservas activo (pre-commit en ${wh.hooksDir})` : `no se pudo instalar: ${(h.stderr || h.stdout || '').trim()}`;
+      }
     }
 
     console.log(`✓ ${id} — ${task.title}`);
@@ -172,6 +253,7 @@ async function main(argv) {
 
   async function pr() {
     const task = await getTask();
+    requireOwn(task, ['en_progreso', 'revision'], 'abrir su PR');
     const meta = gitMeta(task);
     if (meta.pr_url) {
       console.log(`· ${id} ya tiene PR: ${meta.pr_url}`);
@@ -179,6 +261,22 @@ async function main(argv) {
     }
     const cwd = meta.worktree_path && fs.existsSync(meta.worktree_path) ? meta.worktree_path : top;
     run('git', ['push', '-u', 'origin', branch], { cwd });
+    // Si la rama ya tiene un PR (abierto a mano o en un intento anterior), se enlaza ese en lugar de crear otro
+    const existing = run('gh', ['pr', 'view', branch, '--json', 'url,isDraft,state'], { cwd, allowFail: true });
+    if (existing.ok) {
+      let info = null;
+      try {
+        info = JSON.parse(existing.out);
+      } catch {
+        info = null;
+      }
+      if (info?.url && info.state !== 'CLOSED' && info.state !== 'MERGED' && PR_URL.test(info.url)) {
+        const err = await linkGit({ pr_url: info.url, pr_draft: info.isDraft !== false });
+        if (err) fail(`La rama ya tiene PR (${info.url}) pero no se pudo enlazar a ${id}: ${err}.`);
+        console.log(`✓ PR existente enlazado a ${id}: ${info.url}${info.isDraft === false ? '' : ' (borrador)'}`);
+        return 0;
+      }
+    }
     const body = [
       `Historia ${id}: ${task.title}`,
       '',
@@ -187,8 +285,11 @@ async function main(argv) {
       '',
       'PR en borrador: AgileForge lo marca listo cuando QA aprueba la historia (npm run worktree -- ready).',
     ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
-    const out = run('gh', ['pr', 'create', '--draft', '--head', branch, '--title', `${id}: ${task.title}`.slice(0, 250), '--body', body], { cwd }).out;
-    const url = (out.match(/https?:\/\/\S+/) || [])[0];
+    const args = ['pr', 'create', '--draft', '--head', branch, '--title', `${id}: ${task.title}`.slice(0, 250), '--body-file', '-'];
+    const target = prBase(meta.base);
+    if (target) args.push('--base', target);
+    const out = run('gh', args, { cwd, input: body }).out;
+    const url = (out.match(PR_URL) || [])[0];
     if (!url) fail(`gh no devolvió la URL del PR:\n  ${out}`);
     const err = await linkGit({ pr_url: url, pr_draft: true });
     if (err) fail(`PR creado (${url}) pero no se pudo enlazar a ${id}: ${err}. Enlázalo con link_git.`);
@@ -201,6 +302,9 @@ async function main(argv) {
     const meta = gitMeta(task);
     if (!meta.pr_url) fail(`${id} no tiene PR enlazado. Ejecuta antes: npm run worktree -- pr ${id}`);
     if (!meta.pr_ready) fail(`${id} aún no está completada (aprobación de QA y, si aplica, firma humana): el PR sigue en borrador.`, 2);
+    if (meta.pr_ready_url !== meta.pr_url) {
+      fail(`QA aprobó otro PR (${meta.pr_ready_url || 'ninguno'}), no ${meta.pr_url}: vuelve a pedir revisión.`, 2);
+    }
     const view = run('gh', ['pr', 'view', meta.pr_url, '--json', 'isDraft'], { allowFail: true });
     let isDraft = true;
     try {
@@ -225,7 +329,7 @@ async function main(argv) {
     const meta = gitMeta(task);
     const missing = meta.worktree_path && !fs.existsSync(meta.worktree_path) ? ' (no existe en este equipo)' : '';
     console.log(`${id} — ${task.title} [${task.status}]`);
-    console.log(`  rama:     ${meta.branch || '—'}`);
+    console.log(`  rama:     ${meta.branch || '—'}${meta.base ? ` (base ${meta.base})` : ''}`);
     console.log(`  worktree: ${meta.worktree_path || '—'}${missing}`);
     console.log(`  PR:       ${meta.pr_url || '—'}${meta.pr_url ? (meta.pr_ready ? ' (completada: listo)' : ' (borrador)') : ''}`);
     return 0;
@@ -235,8 +339,15 @@ async function main(argv) {
     const task = await getTask();
     const meta = gitMeta(task);
     const dir = meta.worktree_path || path.resolve(top, '..', `wt-${id}`);
-    if (fs.existsSync(dir)) run('git', ['worktree', 'remove', ...(o.force ? ['--force'] : []), dir]);
-    else run('git', ['worktree', 'prune'], { allowFail: true });
+    if (fs.existsSync(dir)) {
+      // Solo se quita si git confirma que esa carpeta es el worktree de story/<id>: nunca otra carpeta ni el repo principal
+      const list = parseWorktrees(run('git', ['worktree', 'list', '--porcelain']).out);
+      const wt = list.find((w) => samePath(w.path, dir));
+      if (!wt) fail(`${dir} no es un worktree de este repositorio: no se toca.`);
+      if (wt.branch !== `refs/heads/${branch}`) fail(`${dir} tiene la rama ${wt.branch || '(desacoplada)'}, no ${branch}: no se quita.`);
+      if (samePath(wt.path, list[0].path)) fail('Esa carpeta es el repositorio principal: no se quita.');
+      run('git', ['worktree', 'remove', ...(o.force ? ['--force'] : []), dir]);
+    } else run('git', ['worktree', 'prune'], { allowFail: true });
     if (meta.worktree_path) {
       const err = await linkGit({ clear: ['worktree_path'] });
       if (err) console.warn(`! Worktree quitado, pero el tablero conserva worktree_path (${err}).`);

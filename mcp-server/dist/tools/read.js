@@ -105,7 +105,7 @@ export function registerReadTools(server, c) {
             annotations: READ_ONLY,
         }, (a) => run(() => c.get(`roles/${encodeURIComponent(a.role_id)}/brief`)));
         server.registerTool('export_agents', {
-            description: 'Exporta el equipo como AGENTS.md, Agent Skills (.agents/skills/*/SKILL.md) y una Agent Card A2A de descubrimiento (.well-known/agent-card.json). Devuelve los archivos; escribirlos es decisión del agente.',
+            description: 'Exporta el equipo como AGENTS.md, Agent Skills (.agents/skills/*/SKILL.md) y una Agent Card A2A de descubrimiento (.agents/agileforge-team.json). Devuelve los archivos; escribirlos es decisión del agente.',
             inputSchema: {
                 project: z.string().max(200).optional(),
                 paths_only: z.boolean().default(false).describe('true = solo las rutas, sin contenido'),

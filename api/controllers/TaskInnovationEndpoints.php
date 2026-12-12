@@ -30,6 +30,28 @@ trait TaskInnovationEndpoints
         return $task;
     }
 
+    /**
+     * Proyecto pedido por ?project= o en el cuerpo. Un agente solo puede pedir el proyecto activo: el resto
+     * queda para el panel web (evita leer reservas, colas o el export de otro proyecto). null = el activo.
+     */
+    private function projectParam(mixed $raw): ?string
+    {
+        if (!is_string($raw) || trim($raw) === '') {
+            return null;
+        }
+        $project = trim($raw);
+        if (mb_strlen($project) > 120 || str_contains($project, "\0")) {
+            Bootstrap::fail('project no es válido (máximo 120 caracteres)', 422);
+        }
+        if (!Bootstrap::isWebClient()) {
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if ($project !== $activeId) {
+                Bootstrap::fail("Solo el panel web puede consultar otro proyecto ('{$project}'); el proyecto activo es '{$activeId}'.", 409);
+            }
+        }
+        return $project;
+    }
+
     private static function optionalString(array $input, string $key, int $max = 120): ?string
     {
         if (!isset($input[$key]) || !is_string($input[$key]) || trim($input[$key]) === '') {
@@ -57,7 +79,9 @@ trait TaskInnovationEndpoints
         $agentId = Bootstrap::agentId(); // verificado con su clave: nadie se hace pasar por otro agente
         $taskId = self::optionalString($input, 'task_id', 40);
         try {
-            $res = $this->repo->checkLeases(self::optionalString($input, 'project'), $files, $agentId, $taskId);
+            $res = $this->repo->checkLeases($this->projectParam($input['project'] ?? null), $files, $agentId, $taskId);
+        } catch (\DomainException $e) {
+            Bootstrap::fail($e->getMessage(), 422);
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 404);
         }
@@ -161,7 +185,7 @@ trait TaskInnovationEndpoints
             Bootstrap::fail('limit debe estar entre 1 y 100 y offset ser un entero no negativo', 422);
         }
         try {
-            $res = $this->repo->reviewQueue(isset($query['project']) && $query['project'] !== '' ? (string)$query['project'] : null, $limit, $offset);
+            $res = $this->repo->reviewQueue($this->projectParam($query['project'] ?? null), $limit, $offset);
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 404);
         }
@@ -180,7 +204,7 @@ trait TaskInnovationEndpoints
         $apiDir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/index.php')));
         $base = $scheme . '://' . $host . rtrim(str_replace('\\', '/', dirname($apiDir)), '/');
         try {
-            $res = $this->repo->exportAgents(isset($query['project']) && $query['project'] !== '' ? (string)$query['project'] : null, $base);
+            $res = $this->repo->exportAgents($this->projectParam($query['project'] ?? null), $base);
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 404);
         }
@@ -190,20 +214,29 @@ trait TaskInnovationEndpoints
     /**
      * GET stream — Server-Sent Events con los eventos del proyecto posteriores a Last-Event-ID (o ?after=).
      * Conexión corta (AGILEFORGE_SSE_SECONDS, 0 con el servidor embebido de PHP, que es de un solo hilo):
-     * el cliente reconecta solo con "retry" y, si el stream falla, vuelve al sondeo.
+     * el cliente reconecta solo con "retry" y, si el stream falla, vuelve al sondeo. Con 0 s la respuesta es
+     * de un solo disparo y pide "retry: 5000" para no ocupar el único hilo del servidor embebido.
+     * Tras "retry" va siempre un "id:" con el punto de partida: así el cliente reanuda sin huecos aunque la
+     * conexión cierre sin eventos. Si el Last-Event-ID es mayor que el último evento (base de datos
+     * restaurada o reiniciada) se envía un evento "reset" para que el panel recargue todo.
      */
     public function stream(array $query): void
     {
-        $project = isset($query['project']) && $query['project'] !== '' ? (string)$query['project'] : null;
+        $project = $this->projectParam($query['project'] ?? null);
         try {
-            $this->repo->resolveProject($project);
+            $pid = (string)($this->repo->resolveProject($project)['id'] ?? 'default');
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 404);
         }
         $lastHeader = (string)($_SERVER['HTTP_LAST_EVENT_ID'] ?? '');
         $after = ctype_digit($lastHeader) ? (int)$lastHeader : (isset($query['after']) && ctype_digit((string)$query['after']) ? (int)$query['after'] : -1);
+        $lastId = $this->repo->lastEventId();
+        $reset = false;
         if ($after < 0) {
-            $after = $this->repo->lastEventId(); // cliente nuevo: solo lo que pase desde ahora
+            $after = $lastId; // cliente nuevo: solo lo que pase desde ahora
+        } elseif ($after > $lastId) {
+            $after = $lastId; // el cliente viene de otra base de datos: que recargue y siga desde aquí
+            $reset = true;
         }
         $env = getenv('AGILEFORGE_SSE_SECONDS');
         $seconds = $env !== false && ctype_digit($env) ? min(55, (int)$env) : (PHP_SAPI === 'cli-server' ? 0 : 25);
@@ -221,15 +254,21 @@ trait TaskInnovationEndpoints
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
+        if ($seconds > 0) {
+            set_time_limit($seconds + 15); // max_execution_time no debe cortar el stream a medias
+        }
         http_response_code(200);
         header('Content-Type: text/event-stream; charset=utf-8');
         header('Cache-Control: no-cache, no-store');
         header('X-Accel-Buffering: no');
-        echo "retry: 3000\n\n";
+        echo 'retry: ' . ($seconds > 0 ? 3000 : 5000) . "\n" . 'id: ' . $after . "\n\n";
+        if ($reset) {
+            echo 'id: ' . $after . "\nevent: reset\ndata: " . json_encode(['type' => 'reset', 'id' => $after]) . "\n\n";
+        }
 
         $deadline = microtime(true) + $seconds;
         do {
-            foreach ($this->repo->eventsSince($project, $after, 100) as $ev) {
+            foreach ($this->repo->eventsSinceForProject($pid, $after, 100) as $ev) {
                 $after = $ev['id'];
                 echo 'id: ' . $ev['id'] . "\n" . "event: board\n" . 'data: ' . json_encode($ev, JSON_UNESCAPED_UNICODE) . "\n\n";
             }

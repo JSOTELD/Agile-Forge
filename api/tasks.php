@@ -342,6 +342,9 @@ if ($method === 'POST') {
             if (!$budgetSprint) {
                 Bootstrap::fail('Sprint no encontrado', 404);
             }
+            if (!Bootstrap::isWebClient() && (string)($budgetSprint['project_id'] ?? 'default') !== (string)($repo->getActiveProject()['id'] ?? 'default')) {
+                Bootstrap::fail('Solo el panel web puede cambiar el presupuesto de un sprint de otro proyecto.', 409);
+            }
             $resBudget = $repo->setSprintBudget((string)$budgetSprint['id'], (string)($budgetSprint['project_id'] ?? 'default'), (float)$rawBudget, Bootstrap::isWebClient() ? 'web' : (string)($input['client'] ?? 'api'));
             if (!$resBudget['success']) {
                 Bootstrap::fail($resBudget['error'], (int)($resBudget['code'] ?? 422), array_intersect_key($resBudget, array_flip(['reason'])));

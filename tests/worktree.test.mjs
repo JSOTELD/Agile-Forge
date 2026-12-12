@@ -6,15 +6,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { api, newTask, agentKey, BASE, TOKEN, ROOT } from './helpers.mjs';
+import { api, action, newTask, agentKey, BASE, TOKEN, ROOT } from './helpers.mjs';
 
 const ROLE = 'backend_architect';
 const A = { role_key: ROLE, client: 'claude-code', agent_id: 'wt-A' };
 const B = { role_key: ROLE, client: 'gemini-cli', agent_id: 'wt-B' };
 const CLI = path.join(ROOT, 'bin', 'worktree.mjs');
 
-function wt(args, { agent = null, cwd } = {}) {
+function wt(args, { agent = null, cwd, gh } = {}) {
   const e = { ...process.env, AGILEFORGE_API_URL: `${BASE}/api`, AGILEFORGE_API_TOKEN: TOKEN };
+  delete e.AGILEFORGE_GH;
+  if (gh) e.AGILEFORGE_GH = gh;
   delete e.AGILEFORGE_AGENT_ID;
   delete e.AGILEFORGE_AGENT_KEY;
   if (agent) {
@@ -37,6 +39,41 @@ function tmpRepo() {
   assert.equal(g('commit', '-qm', 'init').status, 0);
   return { dir, g };
 }
+
+/** gh falso: registra cada llamada (args y stdin) en un log y responde según el modo. */
+function fakeGh(mode = 'new') {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'af-gh-'));
+  const log = path.join(d, 'log.jsonl');
+  const file = path.join(d, 'gh.mjs');
+  fs.writeFileSync(file, `import fs from 'node:fs';
+const args = process.argv.slice(2);
+let input = '';
+try { if (args.includes('-')) input = fs.readFileSync(0, 'utf8'); } catch {}
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, input }) + '\\n');
+const mode = ${JSON.stringify(mode)};
+if (args[0] === 'pr' && args[1] === 'view') {
+  if (mode === 'existing') { console.log(JSON.stringify({ url: 'https://github.com/o/r/pull/77', isDraft: true, state: 'OPEN' })); process.exit(0); }
+  if (mode === 'ready') { console.log(JSON.stringify({ isDraft: true })); process.exit(0); }
+  console.error('no pull requests found'); process.exit(1);
+}
+if (args[0] === 'pr' && args[1] === 'create') { console.log('Creating draft...\\nhttps://github.com/o/r/pull/42'); process.exit(0); }
+if (args[0] === 'pr' && args[1] === 'ready') { process.exit(0); }
+process.exit(0);
+`);
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  return { file, calls };
+}
+
+/** Repo con un remoto origin desnudo, para que git push funcione sin red. */
+function repoWithOrigin() {
+  const r = tmpRepo();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-origin-'));
+  assert.equal(spawnSync('git', ['init', '-q', '--bare', bare]).status, 0);
+  r.g('remote', 'add', 'origin', bare);
+  return r;
+}
+
+const gitIn = (cwd, ...a) => spawnSync('git', a, { cwd, encoding: 'utf8' });
 
 const getMeta = async (id) => (await api('GET', `tasks/${id}`, undefined, undefined, { client: 'web' })).json.task.git_meta || {};
 
@@ -78,12 +115,18 @@ test('Worktree: create enlaza rama, worktree, config y hook; remove limpia workt
   assert.equal(spawnSync('git', ['config', 'agileforge.task'], { cwd: wdir, encoding: 'utf8' }).stdout.trim(), t.id);
   // La config es por worktree: el repo principal no hereda la historia
   assert.equal(g('config', 'agileforge.task').stdout.trim(), '');
-  const hooks = g('rev-parse', '--git-path', 'hooks').stdout.trim();
-  const hook = fs.readFileSync(path.resolve(dir, hooks, 'pre-commit'), 'utf8');
-  assert.match(hook, /guard-leases\.mjs/);
+  assert.equal(gitIn(wdir, 'config', 'agileforge.project').stdout.trim() !== '', true, 'el proyecto queda fijado en el worktree');
+  // El hook vive en el worktree (core.hooksPath por worktree): el repo principal no lo tiene
+  const wHooks = gitIn(wdir, 'config', 'core.hooksPath').stdout.trim();
+  assert.ok(wHooks, c.out);
+  assert.match(fs.readFileSync(path.join(wHooks, 'pre-commit'), 'utf8'), /guard-leases\.mjs/);
+  assert.equal(g('config', 'core.hooksPath').stdout.trim(), '', 'el principal no hereda core.hooksPath');
+  const mainHooks = g('rev-parse', '--git-path', 'hooks').stdout.trim();
+  assert.ok(!fs.existsSync(path.resolve(dir, mainHooks, 'pre-commit')), 'el repo principal no recibe el guard');
 
   let meta = await getMeta(t.id);
   assert.equal(meta.branch, branch);
+  assert.ok(meta.base, 'la base queda guardada');
   assert.equal(path.resolve(meta.worktree_path), path.resolve(wdir));
 
   const st = wt(['status', t.id], { agent: A.agent_id, cwd: dir });
@@ -108,6 +151,128 @@ test('Worktree: --no-hook no instala el guard', async () => {
   assert.match(c.out, /no instalado/);
   const hooks = g('rev-parse', '--git-path', 'hooks').stdout.trim();
   assert.ok(!fs.existsSync(path.resolve(dir, hooks, 'pre-commit')));
+  assert.equal(gitIn(wdir, 'config', 'core.hooksPath').stdout.trim(), '');
+});
+
+test('Worktree: rama existente, --base inválida y rollback si el tablero rechaza el enlace', async () => {
+  const { dir, g } = tmpRepo();
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const branch = `story/${t.id.toLowerCase()}`;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-dst-'));
+
+  const badBase = wt(['create', t.id, '--dir', path.join(root, 'a'), '--base', 'no-existe'], { agent: A.agent_id, cwd: dir });
+  assert.equal(badBase.code, 1, badBase.out);
+  assert.match(badBase.out, /no existe/);
+
+  // Rama ya creada: se reutiliza sin -b
+  assert.equal(g('branch', branch).status, 0);
+  const c = wt(['create', t.id, '--dir', path.join(root, 'b'), '--no-hook'], { agent: A.agent_id, cwd: dir });
+  assert.equal(c.code, 0, c.out);
+  assert.equal(gitIn(path.join(root, 'b'), 'rev-parse', '--abbrev-ref', 'HEAD').stdout.trim(), branch);
+  assert.equal(wt(['remove', t.id, '--force'], { agent: A.agent_id, cwd: dir }).code, 0);
+
+  // El tablero rechaza el enlace (historia de otro agente tras reasignarla): se deshace worktree y rama nueva
+  const t2 = await newTask();
+  assert.equal((await api('POST', `tasks/${t2.id}/claim`, A)).status, 200);
+  const e = { ...process.env, AGILEFORGE_API_URL: `${BASE}/api`, AGILEFORGE_API_TOKEN: TOKEN, AGILEFORGE_AGENT_ID: A.agent_id, AGILEFORGE_AGENT_KEY: 'clave-mala' };
+  const rb = spawnSync(process.execPath, [CLI, 'create', t2.id, '--dir', path.join(root, 'c')], { cwd: dir, env: e, encoding: 'utf8' });
+  assert.notEqual(rb.status, 0, `${rb.stdout}${rb.stderr}`);
+  assert.ok(!fs.existsSync(path.join(root, 'c')), 'el worktree se deshace');
+  assert.equal(g('branch', '--list', `story/${t2.id.toLowerCase()}`).stdout.trim(), '', 'la rama recién creada se borra');
+});
+
+test('Worktree: remove no toca una carpeta que no es el worktree de la historia', async () => {
+  const { dir } = tmpRepo();
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-ajena-'));
+  fs.writeFileSync(path.join(other, 'importante.txt'), 'no borrar');
+  assert.equal((await api('POST', `tasks/${t.id}/git`, { ...A, worktree_path: other })).status, 200);
+  const r = wt(['remove', t.id, '--force'], { agent: A.agent_id, cwd: dir });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /no es un worktree/);
+  assert.ok(fs.existsSync(path.join(other, 'importante.txt')));
+
+  // Tampoco el repositorio principal
+  assert.equal((await api('POST', `tasks/${t.id}/git`, { ...A, worktree_path: dir })).status, 200);
+  const main = wt(['remove', t.id, '--force'], { agent: A.agent_id, cwd: dir });
+  assert.equal(main.code, 1, main.out);
+  assert.ok(fs.existsSync(path.join(dir, 'README.md')));
+});
+
+test('Worktree pr: borrador con --base y cuerpo por stdin; reutiliza un PR existente; ready exige el mismo PR', async () => {
+  const { dir } = repoWithOrigin();
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const wdir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-dst-')), `wt-${t.id}`);
+  assert.equal(wt(['create', t.id, '--dir', wdir, '--no-hook'], { agent: A.agent_id, cwd: dir }).code, 0);
+  const base = (await getMeta(t.id)).base;
+  assert.ok(base);
+
+  // Otro agente no puede abrir el PR de la historia
+  const gh = fakeGh('new');
+  const deny = wt(['pr', t.id], { agent: B.agent_id, cwd: dir, gh: gh.file });
+  assert.equal(deny.code, 2, deny.out);
+  assert.equal(gh.calls().length, 0);
+
+  const p = wt(['pr', t.id], { agent: A.agent_id, cwd: dir, gh: gh.file });
+  assert.equal(p.code, 0, p.out);
+  const create = gh.calls().find((c) => c.args[1] === 'create');
+  assert.ok(create, JSON.stringify(gh.calls()));
+  assert.ok(create.args.includes('--draft'));
+  assert.deepEqual(create.args.slice(create.args.indexOf('--base'), create.args.indexOf('--base') + 2), ['--base', base]);
+  assert.ok(create.args.includes('--body-file'));
+  assert.match(create.input, new RegExp(t.id));
+  let meta = await getMeta(t.id);
+  assert.equal(meta.pr_url, 'https://github.com/o/r/pull/42');
+  assert.equal(meta.pr_draft, true);
+
+  // ready sin aprobación de QA: no toca gh
+  const early = wt(['ready', t.id], { agent: A.agent_id, cwd: dir, gh: fakeGh('ready').file });
+  assert.equal(early.code, 2, early.out);
+
+  // PR existente en GitHub: se enlaza ese y no se crea otro
+  const t2 = await newTask();
+  assert.equal((await api('POST', `tasks/${t2.id}/claim`, A)).status, 200);
+  const w2 = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-dst-')), `wt-${t2.id}`);
+  assert.equal(wt(['create', t2.id, '--dir', w2, '--no-hook'], { agent: A.agent_id, cwd: dir }).code, 0);
+  const gh2 = fakeGh('existing');
+  const p2 = wt(['pr', t2.id], { agent: A.agent_id, cwd: dir, gh: gh2.file });
+  assert.equal(p2.code, 0, p2.out);
+  assert.ok(!gh2.calls().some((c) => c.args[1] === 'create'), 'no se crea un segundo PR');
+  meta = await getMeta(t2.id);
+  assert.equal(meta.pr_url, 'https://github.com/o/r/pull/77');
+});
+
+test('PR listo: cambiar pr_url o branch revoca pr_ready; link_git de otro agente da 403', async () => {
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  assert.equal((await api('POST', `tasks/${t.id}/git`, { ...A, branch: 'story/z', pr_url: 'https://github.com/o/r/pull/5', pr_draft: true })).status, 200);
+  const other = await api('POST', `tasks/${t.id}/git`, { ...B, pr_url: 'https://github.com/o/r/pull/6' });
+  assert.equal(other.status, 403, other.text);
+  // El panel completa la historia (firma humana): pr_ready con la URL aprobada
+  const done = await action('update_task_status', { task_id: t.id, status: 'completada', client: 'web' });
+  assert.equal(done.status, 200, done.text);
+  let meta = await getMeta(t.id);
+  assert.equal(meta.pr_ready, true, JSON.stringify(meta));
+  assert.equal(meta.pr_ready_url, 'https://github.com/o/r/pull/5');
+  // Cambiar el PR revoca la marca: QA aprobó otro
+  const ch = await api('POST', `tasks/${t.id}/git`, { client: 'web', pr_url: 'https://github.com/o/r/pull/9' });
+  assert.equal(ch.status, 200, ch.text);
+  meta = await getMeta(t.id);
+  assert.equal(meta.pr_ready, false, JSON.stringify(meta));
+  assert.equal(meta.pr_ready_url, undefined);
+
+  // Completada otra vez y devuelta a revisión: también se revoca
+  const t2 = await newTask();
+  assert.equal((await api('POST', `tasks/${t2.id}/claim`, A)).status, 200);
+  assert.equal((await api('POST', `tasks/${t2.id}/git`, { ...A, pr_url: 'https://github.com/o/r/pull/8', pr_draft: true })).status, 200);
+  assert.equal((await action('update_task_status', { task_id: t2.id, status: 'completada', client: 'web' })).status, 200);
+  assert.equal((await getMeta(t2.id)).pr_ready, true);
+  const back = await action('update_task_status', { task_id: t2.id, status: 'revision', client: 'web' });
+  assert.equal(back.status, 200, back.text);
+  assert.equal((await getMeta(t2.id)).pr_ready, false);
 });
 
 test('link_git clear: valida claves y no permite fijar y borrar el mismo campo', async () => {

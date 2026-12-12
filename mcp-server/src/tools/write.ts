@@ -93,7 +93,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     }, (a) => post(`tasks/${enc(a.task_id)}/plan/approve`, { ...a, client: a.client || dflt }));
 
     server.registerTool('link_git', {
-      description: 'Vincula metadatos Git/GitHub (rama, worktree, PR, issue o commit) a una historia del tablero.',
+      description: 'Vincula metadatos Git/GitHub (rama, worktree, PR, issue o commit) a una historia del tablero. Solo el agente que la tiene tomada. Cambiar pr_url o branch revoca pr_ready.',
       inputSchema: {
         task_id: z.string().max(20000),
         branch: z.string().max(20000).optional().describe('Nombre de la rama git'),
@@ -102,6 +102,9 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         issue_url: z.string().max(20000).optional().describe('URL del Issue en GitHub/GitLab'),
         issue_number: z.number().int().positive().optional().describe('Número del issue'),
         commit_sha: z.string().max(20000).optional().describe('Hash del commit'),
+        base: z.string().max(250).optional().describe('Rama base de la historia (destino del PR)'),
+        clear: z.array(z.enum(['branch', 'worktree_path', 'pr_url', 'issue_url', 'issue_number', 'commit_sha', 'base'])).max(7).optional()
+          .describe('Campos a borrar de git_meta (p. ej. worktree_path al quitar el worktree). No se puede fijar y borrar el mismo campo.'),
         pr_draft: z.boolean().optional().describe('true si la PR es borrador. Se marca pr_ready al completarse la historia (QA y, si aplica, firma humana); después npm run worktree -- ready ID ejecuta gh pr ready'),
         role_key: z.string().max(20000).optional(),
         client: z.string().max(20000).optional(),
@@ -129,7 +132,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     }, (a) => post('sprint/budget', { budget_usd: a.budget_usd, sprint_id: a.sprint_id, client: dflt }));
 
     server.registerTool('set_task_spec', {
-      description: 'Guarda la spec de una historia (requisitos, diseño, subtareas y ADR que respeta). Versiona por hash y detecta deriva frente al plan aprobado y a decisiones derogadas.',
+      description: 'Guarda la spec de una historia (requisitos, diseño, subtareas y ADR que respeta). Versiona por hash (reenviar lo mismo no crea versión) y detecta deriva frente al plan aprobado (con los campos cambiados) y a decisiones derogadas. Solo el agente que tiene la historia tomada, y no en revisión ni hecha.',
       inputSchema: {
         task_id: z.string().max(200),
         requirements: z.string().min(1).max(8000).describe('Requisitos y criterios de aceptación'),
@@ -227,9 +230,9 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         usage: z.object({
           provider: z.string().max(20000).optional(),
           model: z.string().max(20000).min(1),
-          input_tokens: z.number().int().min(0).default(0),
-          output_tokens: z.number().int().min(0).default(0),
-          estimated_cost_usd: z.number().min(0).default(0),
+          input_tokens: z.number().int().min(0).max(10_000_000).default(0),
+          output_tokens: z.number().int().min(0).max(10_000_000).default(0),
+          estimated_cost_usd: z.number().min(0).max(1000).default(0),
         }).optional().describe('Telemetría opcional de tokens/costo consumidos en la entrega'),
       },
       annotations: WRITE,
@@ -255,6 +258,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         verification: z.object({
           commands_run: z.array(z.string().max(20000)).min(1).describe('Comandos ejecutados para verificar'),
           notes: z.string().max(20000).min(30).describe('Notas de verificación (mínimo 30 caracteres)'),
+          drift_note: z.string().max(2000).optional().describe('Obligatorio para aprobar si la spec tiene deriva: por qué se acepta (mínimo 20 caracteres).'),
         }).optional().describe('Bloque de verificación técnica (obligatorio si decision=approve)'),
       },
       annotations: WRITE,
@@ -389,9 +393,9 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         provider: z.string().max(20000).default('external').describe('Proveedor, ej. anthropic, google, openai'),
         role_key: z.string().max(20000).default('mcp_agent').describe('Rol ejecutor'),
         task_id: z.string().max(20000).optional().describe('Historia asociada, ej. US-101'),
-        input_tokens: z.number().int().min(0).default(0),
-        output_tokens: z.number().int().min(0).default(0),
-        estimated_cost_usd: z.number().min(0).default(0),
+        input_tokens: z.number().int().min(0).max(10_000_000).default(0),
+        output_tokens: z.number().int().min(0).max(10_000_000).default(0),
+        estimated_cost_usd: z.number().min(0).max(1000).default(0),
       },
       annotations: WRITE,
     }, (a) => post('usage', a));

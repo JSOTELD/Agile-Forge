@@ -32,7 +32,8 @@ trait RepositoryCoordination
             $statusMap[(string)$sr['id']] = (string)$sr['status'];
         }
 
-        $sql = "SELECT id, title, priority, story_points, assigned_to, user_story, dod, depends_on_json, handoff_json, created_at
+        $sql = "SELECT id, title, priority, story_points, assigned_to, user_story, dod, depends_on_json, handoff_json, created_at,
+                       COALESCE(budget_usd, 0) AS budget_usd
                 FROM tasks WHERE {$cl} AND (status = 'backlog'
                     OR (status = 'en_progreso' AND (locked_by IS NULL OR locked_by = '' OR locked_at < datetime('now', '-30 minutes'))))";
         $qParams = $params;
@@ -45,6 +46,7 @@ trait RepositoryCoordination
         $stmt->execute($qParams);
 
         $blockedCount = 0;
+        $budgetBlocked = 0;
         $next = null;
         foreach ($stmt->fetchAll() as $r) {
             $deps = json_decode((string)($r['depends_on_json'] ?? '[]'), true) ?: [];
@@ -58,6 +60,14 @@ trait RepositoryCoordination
             if (!empty($unmet)) {
                 $blockedCount++;
                 continue;
+            }
+            // Historia con su presupuesto agotado: no se puede tomar (claim daría 409), así que se salta
+            if ($next === null && (float)$r['budget_usd'] > 0) {
+                $b = $this->budgetStatus((string)$r['id']);
+                if ($b !== null && ($b['task']['state'] ?? '') === 'exceeded') {
+                    $budgetBlocked++;
+                    continue;
+                }
             }
             if ($next === null) {
                 $next = [
@@ -79,6 +89,7 @@ trait RepositoryCoordination
             'role'          => $role !== null && trim($role) !== '' ? trim($role) : null,
             'task'          => $next,
             'blocked_count' => $blockedCount,
+            'budget_blocked_count' => $budgetBlocked,
         ];
     }
 
@@ -368,6 +379,27 @@ trait RepositoryCoordination
         return ltrim($p, '/');
     }
 
+    /** Ruta de reserva no válida: absoluta con unidad o UNC, o con un segmento ".." que sale del repositorio. */
+    private static function leasePathInvalid(string $raw): bool
+    {
+        $slashed = str_replace('\\', '/', trim($raw));
+        $normalized = self::normalizeLeasePath($raw);
+        return preg_match('#^[A-Za-z]:#', $normalized) === 1
+            || str_starts_with($slashed, '//')
+            || in_array('..', explode('/', $normalized), true);
+    }
+
+    /**
+     * ¿Se solapan dos rutas de reserva? Iguales o una es carpeta de la otra ("src/api/" cubre "src/api/x.php").
+     * Sin distinguir mayúsculas: en Windows y macOS "Src/A.php" y "src/a.php" son el mismo archivo.
+     */
+    private static function leasePathsOverlap(string $a, string $b): bool
+    {
+        $a = mb_strtolower(rtrim($a, '/'));
+        $b = mb_strtolower(rtrim($b, '/'));
+        return $a === $b || str_starts_with($a, $b . '/') || str_starts_with($b, $a . '/');
+    }
+
     /** Lista reservas activas de archivos (limpia primero las expiradas). */
     public function listFileLeases(?string $projectId = null, ?string $taskId = null): array
     {
@@ -407,6 +439,9 @@ trait RepositoryCoordination
         $normalized = [];
         foreach ($files as $f) {
             $np = self::normalizeLeasePath((string)$f);
+            if ($np !== '' && self::leasePathInvalid((string)$f)) {
+                return ['success' => false, 'error' => "Ruta no válida: '{$np}'. Usa rutas relativas a la raíz del repositorio, sin '..' ni unidad.", 'code' => 422];
+            }
             if ($np !== '' && !in_array($np, $normalized, true)) {
                 $normalized[] = $np;
             }
@@ -434,14 +469,22 @@ trait RepositoryCoordination
             // Purgar expirados
             $pdo->prepare("DELETE FROM file_leases WHERE expires_at <= ?")->execute([$now]);
 
-            // Detectar conflictos con otras historias del mismo proyecto
-            $placeholders = implode(',', array_fill(0, count($normalized), '?'));
+            // Conflictos con otras historias del mismo proyecto, con el mismo criterio que el guard:
+            // carpeta que cubre al archivo (o al revés) y sin distinguir mayúsculas
             $cStmt = $pdo->prepare(
                 "SELECT file_path, task_id, role_key, agent_id, expires_at FROM file_leases
-                 WHERE project_id = ? AND file_path IN ({$placeholders}) AND task_id != ?"
+                 WHERE project_id = ? AND task_id != ?"
             );
-            $cStmt->execute([$pid, ...$normalized, $taskId]);
-            $conflicts = $cStmt->fetchAll();
+            $cStmt->execute([$pid, $taskId]);
+            $conflicts = [];
+            foreach ($cStmt->fetchAll() as $l) {
+                foreach ($normalized as $fp) {
+                    if (self::leasePathsOverlap($fp, (string)$l['file_path'])) {
+                        $conflicts[] = $l;
+                        break;
+                    }
+                }
+            }
             if (!empty($conflicts)) {
                 $details = array_map(
                     fn($c) => "{$c['file_path']} (reservado por {$c['task_id']} / {$c['role_key']})",
@@ -593,6 +636,7 @@ trait RepositoryCoordination
             $plan['status'] = $decision === 'approve' ? 'approved' : 'changes_requested';
             // Ancla la spec aprobada: si después cambia, spec_drift lo marca como deriva
             $plan['spec_hash'] = $decision === 'approve' ? $this->currentSpecHash($pdo, $id) : ($plan['spec_hash'] ?? null);
+            $plan['spec_snapshot'] = $decision === 'approve' ? $this->currentSpecSnapshot($pdo, $id) : ($plan['spec_snapshot'] ?? null);
             $plan['reviewed_by'] = $reviewerRole;
             $plan['reviewed_at'] = gmdate('Y-m-d\TH:i:s\Z');
             $plan['review_notes'] = $notes !== '' ? $notes : null;
@@ -621,6 +665,21 @@ trait RepositoryCoordination
             foreach ($clear as $k) {
                 unset($merged[$k]);
             }
+            // La aprobación de QA vale para un PR y una rama concretos: si cambian, el PR deja de estar listo
+            $revoked = false;
+            if (!empty($existing['pr_ready'])) {
+                foreach (['pr_url', 'branch'] as $k) {
+                    if (($merged[$k] ?? null) !== ($existing[$k] ?? null)) {
+                        $revoked = true;
+                    }
+                }
+            }
+            if ($revoked) {
+                $merged['pr_ready'] = false;
+                unset($merged['pr_ready_by'], $merged['pr_ready_at'], $merged['pr_ready_url']);
+                $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, 'pr_ready_revoked', ?)")
+                    ->execute([$id, $roleKey, $client, json_encode(['pr_url' => $merged['pr_url'] ?? null, 'reason' => 'git_meta_changed'], JSON_UNESCAPED_UNICODE)]);
+            }
             $merged['updated_at'] = gmdate('Y-m-d\TH:i:s\Z');
 
             $pdo->prepare("UPDATE tasks SET git_meta_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
@@ -631,17 +690,61 @@ trait RepositoryCoordination
         });
     }
 
-    /** Registra telemetría de tokens/costo reportada por un cliente MCP externo en ai_token_usage. */
+    /** Topes de la telemetría de uso: un valor fuera de rango agotaría (o falsearía) cualquier presupuesto. */
+    /** Tope de coste por reporte de uso (USD). Método y no const: PHP < 8.2 no admite constantes en traits. */
+    public static function usageMaxCostUsd(): float
+    {
+        return 1000.0;
+    }
+
+    /** Tope de tokens por campo en un reporte de uso. */
+    public static function usageMaxTokens(): int
+    {
+        return 10000000;
+    }
+
+    /** Valida un registro de uso (report_usage o evidence.usage). Devuelve el motivo del rechazo o null. */
+    public static function usageError(array $u): ?string
+    {
+        $model = $u['model'] ?? null;
+        if (!is_string($model) || trim($model) === '' || mb_strlen($model) > 200) {
+            return 'model es obligatorio (texto de 1 a 200 caracteres)';
+        }
+        foreach (['provider' => 80, 'role_key' => 80, 'agent_role' => 80, 'context_source' => 40] as $k => $max) {
+            if (isset($u[$k]) && (!is_string($u[$k]) || mb_strlen($u[$k]) > $max)) {
+                return "{$k} debe ser texto de como mucho {$max} caracteres";
+            }
+        }
+        foreach (['input_tokens', 'output_tokens', 'total_tokens'] as $k) {
+            if (!isset($u[$k])) {
+                continue;
+            }
+            $v = $u[$k];
+            if (!(is_int($v) || (is_float($v) && is_finite($v) && floor($v) === $v)) || $v < 0 || $v > self::usageMaxTokens()) {
+                return sprintf('%s debe ser un entero entre 0 y %d', $k, self::usageMaxTokens());
+            }
+        }
+        if (isset($u['estimated_cost_usd'])) {
+            $c = $u['estimated_cost_usd'];
+            if (!(is_int($c) || is_float($c)) || !is_finite((float)$c) || $c < 0 || $c > self::usageMaxCostUsd()) {
+                return sprintf('estimated_cost_usd debe ser un número entre 0 y %.0f', self::usageMaxCostUsd());
+            }
+        }
+        return null;
+    }
+
+    /** Registra telemetría de tokens/costo reportada por un cliente MCP externo en ai_token_usage. Valida antes con usageError(). */
     public function recordExternalUsage(array $u): array
     {
         $role = trim((string)($u['role_key'] ?? $u['agent_role'] ?? 'mcp_agent'));
         $taskId = isset($u['task_id']) && trim((string)$u['task_id']) !== '' ? trim((string)$u['task_id']) : null;
         $provider = trim((string)($u['provider'] ?? 'external'));
         $model = trim((string)($u['model'] ?? 'unknown'));
-        $inTokens = max(0, (int)($u['input_tokens'] ?? 0));
-        $outTokens = max(0, (int)($u['output_tokens'] ?? 0));
-        $totalTokens = max($inTokens + $outTokens, (int)($u['total_tokens'] ?? 0));
-        $cost = max(0.0, (float)($u['estimated_cost_usd'] ?? 0.0));
+        $inTokens = min(self::usageMaxTokens(), max(0, (int)($u['input_tokens'] ?? 0)));
+        $outTokens = min(self::usageMaxTokens(), max(0, (int)($u['output_tokens'] ?? 0)));
+        $totalTokens = min(2 * self::usageMaxTokens(), max($inTokens + $outTokens, (int)($u['total_tokens'] ?? 0)));
+        $rawCost = (float)($u['estimated_cost_usd'] ?? 0.0);
+        $cost = is_finite($rawCost) ? round(min(self::usageMaxCostUsd(), max(0.0, $rawCost)), 6) : 0.0;
         $source = trim((string)($u['context_source'] ?? 'mcp')) ?: 'mcp';
 
         $pid = null;

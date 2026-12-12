@@ -292,8 +292,13 @@ trait TaskCoordinationEndpoints
             if (($task['project_id'] ?? '') !== $activeId) {
                 Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
             }
+            // Solo el agente que tiene la historia tomada reescribe su rama, worktree o PR
+            $owner = (string)($task['locked_agent'] ?? '');
+            if ($owner !== '' && Bootstrap::agentId() !== $owner) {
+                Bootstrap::fail("La historia '{$id}' la tiene tomada otro agente: solo él puede cambiar sus datos git.", 403);
+            }
         }
-        $allowed = ['branch', 'worktree_path', 'pr_url', 'issue_url', 'issue_number', 'commit_sha'];
+        $allowed = ['branch', 'worktree_path', 'pr_url', 'issue_url', 'issue_number', 'commit_sha', 'base'];
         $meta = [];
         // PR por historia: se abre en borrador y QA lo promueve a listo (git_meta.pr_ready)
         if (array_key_exists('pr_draft', $input) && $input['pr_draft'] !== null) {
@@ -381,6 +386,19 @@ trait TaskCoordinationEndpoints
             Bootstrap::fail('tasks debe ser una lista de entre 1 y 30 historias', 422);
         }
         $client = trim((string)($input['client'] ?? 'mcp')) ?: 'mcp';
+        if (!Bootstrap::isWebClient()) {
+            // Un agente solo planifica en el proyecto activo: importar un PRD en otro proyecto lo decide el panel web
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            $wanted = [(string)($input['project_id'] ?? '')];
+            foreach ($items as $it) {
+                $wanted[] = is_array($it) ? (string)($it['project_id'] ?? '') : '';
+            }
+            foreach ($wanted as $pid) {
+                if ($pid !== '' && $pid !== $activeId) {
+                    Bootstrap::fail("Solo el panel web puede crear historias en otro proyecto ('{$pid}'); el proyecto activo es '{$activeId}'.", 409);
+                }
+            }
+        }
         $created = [];
         $indexToId = [];
 
@@ -439,22 +457,44 @@ trait TaskCoordinationEndpoints
                 }
             }
         }
-        $doneExternal = [];
+        // Profundidad real de cada externa: 0 si está hecha; si no, 1 + su cadena de dependencias pendientes
+        $externalDepth = [];
         foreach (array_keys($external) as $dep) {
-            $ext = $this->repo->getTask((string)$dep);
-            if ($ext && ($ext['status'] ?? '') === 'completada') {
-                $doneExternal[] = (string)$dep;
-            }
+            $externalDepth[(string)$dep] = $this->pendingDepth((string)$dep);
         }
 
-        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created, 'graph' => self::dependencyGraph($created, $doneExternal)], 201);
+        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created, 'graph' => self::dependencyGraph($created, $externalDepth)], 201);
     }
 
     /**
      * Grafo de dependencias del lote: aristas dep -> historia y oleadas (nivel topológico). Las historias de una
      * misma oleada pueden hacerse en paralelo; al completar una, las de la siguiente se desbloquean solas.
      */
-    private static function dependencyGraph(array $created, array $doneExternal = []): array
+    /**
+     * Oleadas que hay que esperar antes de que $id termine: 0 si está completada (o no existe), si no
+     * 1 + la mayor profundidad de sus dependencias. Tope de 50 niveles y corte de ciclos.
+     */
+    private function pendingDepth(string $id, array $seen = [], int $guard = 0): int
+    {
+        if ($guard >= 50 || isset($seen[$id])) {
+            return 1;
+        }
+        $t = $this->repo->getTask($id);
+        if (!$t || ($t['status'] ?? '') === 'completada') {
+            return 0;
+        }
+        $seen[$id] = true;
+        $max = 0;
+        foreach ((array)($t['depends_on'] ?? []) as $dep) {
+            if (is_string($dep) && $dep !== '') {
+                $max = max($max, $this->pendingDepth($dep, $seen, $guard + 1));
+            }
+        }
+        return 1 + $max;
+    }
+
+    /** @param array<string,int> $externalDepth profundidad pendiente de cada dependencia ajena al lote */
+    private static function dependencyGraph(array $created, array $externalDepth = []): array
     {
         $level = [];
         $edges = [];
@@ -462,11 +502,12 @@ trait TaskCoordinationEndpoints
             $lvl = 0;
             foreach ($t['depends_on'] as $dep) {
                 $edges[] = ['from' => $dep, 'to' => $t['id']];
-                if (in_array($dep, $doneExternal, true)) {
-                    continue;
+                if (isset($level[$dep])) {
+                    $lvl = max($lvl, $level[$dep] + 1);
+                } else {
+                    // Externa: hay que esperar toda su cadena pendiente (0 si ya está completada)
+                    $lvl = max($lvl, (int)($externalDepth[$dep] ?? 1));
                 }
-                // Externa pendiente: cuenta como una oleada previa (hay que esperarla)
-                $lvl = max($lvl, isset($level[$dep]) ? $level[$dep] + 1 : 1);
             }
             $level[$t['id']] = $lvl;
         }
@@ -481,10 +522,31 @@ trait TaskCoordinationEndpoints
     /** Registra telemetría de uso de tokens/costo desde clientes MCP externos. */
     public function reportUsage(array $input): void
     {
-        $model = trim((string)($input['model'] ?? ''));
-        if ($model === '') {
-            Bootstrap::fail('model es obligatorio para registrar telemetría de uso', 422);
+        $invalid = Repository::usageError($input);
+        if ($invalid !== null) {
+            Bootstrap::fail($invalid, 422);
         }
+        $taskId = isset($input['task_id']) && is_string($input['task_id']) && trim($input['task_id']) !== '' ? trim($input['task_id']) : null;
+        if (isset($input['task_id']) && $input['task_id'] !== '' && $input['task_id'] !== null && $taskId === null) {
+            Bootstrap::fail('task_id debe ser texto', 422);
+        }
+        if ($taskId !== null && !Bootstrap::isWebClient()) {
+            // El gasto cuenta contra el presupuesto de la historia: un agente no puede cargarlo a historias
+            // de otro proyecto ni a una que otro agente tiene tomada (agotaría su presupuesto)
+            $task = $this->repo->getTask($taskId);
+            if (!$task) {
+                Bootstrap::fail("Historia '{$taskId}' no encontrada", 404);
+            }
+            $activeId = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if (($task['project_id'] ?? '') !== $activeId) {
+                Bootstrap::fail("La historia '{$taskId}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
+            }
+            $owner = (string)($task['locked_agent'] ?? '');
+            if ($owner !== '' && $owner !== (string)Bootstrap::agentId()) {
+                Bootstrap::fail("La historia '{$taskId}' la tiene tomada otro agente: registra el uso en tu propia historia.", 403);
+            }
+        }
+        $input['task_id'] = $taskId;
         $record = $this->repo->recordExternalUsage($input);
         $taskId = $record['task_id'] ?? null;
         Bootstrap::jsonResponse(['success' => true, 'usage' => $record] + ($taskId !== null ? $this->budgetSignal((string)$taskId) : []), 201);

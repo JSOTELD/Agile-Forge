@@ -377,6 +377,11 @@ class Repository
         }
 
         return Database::transaction(function (PDO $pdo) use ($id, $status, $note, $roleKey, $client, $agentId) {
+            $ps = $pdo->prepare("SELECT status FROM tasks WHERE id = ?");
+            $ps->execute([$id]);
+            $prevStatus = $ps->fetchColumn();
+            $ps->closeCursor();
+            $prevStatus = $prevStatus === false ? null : (string)$prevStatus;
             if ($client !== 'web') {
                 $lStmt = $pdo->prepare("SELECT status, review_evidence_json, locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
                 $lStmt->execute([$id]);
@@ -430,8 +435,9 @@ class Repository
             $eStmt = $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, ?, ?)");
             $payload = json_encode(['status' => $status, 'note' => $note], JSON_UNESCAPED_UNICODE);
             $eStmt->execute([$id, $roleKey, $client, 'status_change', $payload]);
-            // Disparadores de columna: a Revisión avisa a QA; a Completada desbloquea dependientes
-            $unblocked = $this->fireColumnTriggers($pdo, $id, $status, $roleKey, (string)$client);
+            // Disparadores de columna: a Revisión avisa a QA; a Completada desbloquea dependientes.
+            // Solo si el estado cambia: repetir el mismo estado no vuelve a pedir QA ni a desbloquear.
+            $unblocked = $this->fireColumnTriggers($pdo, $id, $status, $roleKey, (string)$client, $prevStatus);
 
             if ($note) {
                 $cStmt = $pdo->prepare("INSERT INTO comments (id, task_id, author_role, author_name, avatar, content) VALUES (?, ?, ?, ?, ?, ?)");
@@ -580,6 +586,7 @@ class Repository
                     'task'          => null,
                     'project_id'    => $next['project_id'],
                     'blocked_count' => $next['blocked_count'],
+                    'budget_blocked_count' => $next['budget_blocked_count'] ?? 0,
                 ];
             }
             $id = (string)$next['task']['id'];

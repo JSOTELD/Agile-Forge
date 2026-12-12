@@ -324,6 +324,15 @@ class TaskController
             }
             $filesChanged[] = trim($f);
         }
+        if (isset($evidence['usage'])) {
+            if (!is_array($evidence['usage'])) {
+                Bootstrap::fail('evidence.usage debe ser un objeto con model, tokens y estimated_cost_usd.', 422);
+            }
+            $usageInvalid = Repository::usageError($evidence['usage']);
+            if ($usageInvalid !== null) {
+                Bootstrap::fail('evidence.usage: ' . $usageInvalid, 422);
+            }
+        }
         $summary = trim((string)($evidence['summary'] ?? ''));
         $rawTests = $evidence['tests_run'] ?? null;
 
