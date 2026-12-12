@@ -547,3 +547,22 @@ test('MCP Estándares (ISOs y marcos bajo demanda): list_standards, get_standard
     vista.close();
   }
 });
+
+test('ask_agent sin motor de IA devuelve la ficha del rol para responder en su nombre', async (t) => {
+  const mcp = connect(CONTROL, { AGILEFORGE_API_TOKEN: TOKEN, AGILEFORGE_ENGINE_TOOLS: 'on' });
+  try {
+    await mcp.init();
+    const r = await mcp.call('ask_agent', { role_id: 'backend_architect', message: '¿Qué índice propones para la tabla de reservas?' });
+    if (!r.isError && !r.text.includes('Ficha del rol')) {
+      t.skip('esta instalación tiene un motor de IA configurado');
+      return;
+    }
+    assert.equal(r.isError, false, r.text.slice(0, 300));
+    assert.match(r.text, /no tiene motor de IA configurado/);
+    assert.ok(r.text.includes('add_meeting_turn'));
+    assert.ok(r.text.includes('¿Qué índice propones para la tabla de reservas?'));
+    assert.ok(r.text.includes('Ficha del rol:'));
+  } finally {
+    mcp.close();
+  }
+});

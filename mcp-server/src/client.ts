@@ -5,7 +5,7 @@
 import type { Config } from './config.js';
 
 export class ApiError extends Error {
-  constructor(message: string, public status = 0) {
+  constructor(message: string, public status = 0, public code?: string) {
     super(message);
   }
 }
@@ -68,7 +68,7 @@ export class ReadClient {
     if (!res.ok || data?.success === false) {
       const msg = data?.error || data?.message || `HTTP ${res.status}`;
       const extra = res.status === 403 && this.cfg.mode === 'vista' ? ' (modo Vista: solo lectura)' : '';
-      throw new ApiError(`${msg}${extra} [HTTP ${res.status} ${url}]`, res.status);
+      throw new ApiError(`${msg}${extra} [HTTP ${res.status} ${url}]`, res.status, typeof data?.code === 'string' ? data.code : undefined);
     }
     return data;
   }

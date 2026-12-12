@@ -108,7 +108,7 @@ class ChatController
             $provider = $engine['provider'];
             if (!$engine['ready']) {
                 $replyText = '⚠️ ' . $engine['reason'] . "\n\nOpciones: agrega una clave de API en Motor IA → Claves de API, activa la IA local (botón 🦙 de la barra superior), o trabaja con este agente desde Claude Code con el plugin (/tomar).";
-                $meta = ['error' => true];
+                $meta = ['error' => true, 'no_engine' => true];
                 $model = null;
             } else {
                 try {
@@ -155,6 +155,8 @@ class ChatController
             'success'  => empty($meta['error']),
             'messages' => [$userMsg, $agentMsg],
             'error'    => !empty($meta['error']) ? $replyText : null,
+            // Señal estable para clientes (MCP): sin motor, el agente que llama responde en el rol
+            'code'     => !empty($meta['no_engine']) ? 'no_engine' : null,
         ]);
     }
 

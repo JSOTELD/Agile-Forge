@@ -1,8 +1,10 @@
 export class ApiError extends Error {
     status;
-    constructor(message, status = 0) {
+    code;
+    constructor(message, status = 0, code) {
         super(message);
         this.status = status;
+        this.code = code;
     }
 }
 export const TIMEOUT_MS = 15000;
@@ -67,7 +69,7 @@ export class ReadClient {
         if (!res.ok || data?.success === false) {
             const msg = data?.error || data?.message || `HTTP ${res.status}`;
             const extra = res.status === 403 && this.cfg.mode === 'vista' ? ' (modo Vista: solo lectura)' : '';
-            throw new ApiError(`${msg}${extra} [HTTP ${res.status} ${url}]`, res.status);
+            throw new ApiError(`${msg}${extra} [HTTP ${res.status} ${url}]`, res.status, typeof data?.code === 'string' ? data.code : undefined);
         }
         return data;
     }
