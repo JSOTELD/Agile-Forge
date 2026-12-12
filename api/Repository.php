@@ -13,6 +13,7 @@ require_once __DIR__ . '/services/LlmService.php';
 require_once __DIR__ . '/services/EngineService.php';
 require_once __DIR__ . '/services/RoleRegistry.php';
 require_once __DIR__ . '/services/TeamCatalog.php';
+require_once __DIR__ . '/RepositoryFullState.php';
 require_once __DIR__ . '/RepositoryReadModels.php';
 require_once __DIR__ . '/RepositoryMemory.php';
 require_once __DIR__ . '/RepositoryCoordination.php';
@@ -23,6 +24,7 @@ use PDO;
 
 class Repository
 {
+    use RepositoryFullState;
     use RepositoryReadModels;
     use RepositoryMemory;
     use RepositoryCoordination;
