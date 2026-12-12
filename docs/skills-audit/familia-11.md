@@ -24,6 +24,6 @@ La skill está redactada desde cero. No se copió texto ni código de repositori
 - El comando de coherencia de versiones de la skill, ejecutado en el repo, devuelve una sola versión (`3.0.1`) en los 5 manifiestos.
 - `tests/skills-quality.test.mjs` cumple: marca, secciones obligatorias, `submit_for_review` y 61 líneas (el máximo es 120).
 
-## Pendiente
+## Recomendación aplicada
 
-- `ci.yml` fija las acciones de terceros (`shivammathur/setup-php@v2`) por etiqueta, no por SHA. La skill lo exige en los workflows nuevos. Cambiar el workflow existente requiere poder comprobar el SHA en GitHub, y se deja para una historia del rol devops.
+- Aplicado: `ci.yml` fija `shivammathur/setup-php` al SHA `eb7c497e18156a6bbabfef1d3a82760b9eda3962` (v2.40.0). Se comprobó en GitHub que es el mismo commit que la etiqueta `v2`. Las acciones `actions/*` siguen por etiqueta, como permite la skill.
