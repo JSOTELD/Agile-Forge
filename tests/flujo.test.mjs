@@ -147,3 +147,23 @@ test('Plan: el mismo agente no se aprueba cambiando de rol', async () => {
   const other = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'claude-code', agent_id: 'tribunal-Q' });
   assert.equal(other.status, 200, other.text);
 });
+
+// Tribunal, ronda 3: un lock vencido no revierte una entrega ni se adopta renovando
+test('Con el lock vencido, una historia en revisión no se toma ni se revierte, y el heartbeat ajeno no la adopta', async () => {
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.AGILEFORGE_DB_PATH);
+  db.prepare("UPDATE tasks SET locked_at = datetime('now', '-2 hours') WHERE id = ?").run(t.id);
+  const hb = await api('POST', `tasks/${t.id}/heartbeat`, B);
+  assert.equal(hb.status, 409, hb.text);
+  db.prepare("UPDATE tasks SET status = 'revision' WHERE id = ?").run(t.id);
+  db.close();
+  const otro = { role_key: 'frontend_master', client: 'gemini-cli', agent_id: 'tribunal-C' };
+  const claim = await api('POST', `tasks/${t.id}/claim`, otro);
+  assert.equal(claim.status, 409, claim.text);
+  const back = await action('update_task_status', { task_id: t.id, status: 'backlog', role: 'frontend_master', client: 'gemini-cli', agent_id: 'tribunal-C' });
+  assert.equal(back.status, 409, back.text);
+  const got = await api('GET', `tasks/${t.id}`);
+  assert.equal(got.json.task?.status ?? got.json.status, 'revision');
+});

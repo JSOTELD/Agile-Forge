@@ -196,7 +196,9 @@ trait RepositoryCoordination
         }
         // Qué puede hacer el agente: esperar a que caduque o tomar otra historia
         $left = max(1, (int)ceil((1800 - (time() - $lockedAt)) / 60));
-        $hint = " El lock caduca en {$left} min; mientras, toma otra con claim_next_task.";
+        $hint = $client === 'web'
+            ? " El lock caduca en {$left} min."
+            : " El lock caduca en {$left} min; mientras, toma otra con claim_next_task.";
         if ($task['locked_by'] !== $roleKey) {
             return "La historia está bloqueada por el rol: {$task['locked_by']}." . $hint
                 . ($roleKey === '' ? ' Si eres el agente que la tomó, indica role_key.' : '');
@@ -233,6 +235,10 @@ trait RepositoryCoordination
             // Lock vencido: lo recupera quien renueva. Vigente: se conserva el agente que lo tiene (no se adopta uno ajeno)
             $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
             $holder = trim((string)($task['locked_agent'] ?? ''));
+            // Un lock vencido de otro agente no se adopta renovando: hay que tomarlo con claim_task
+            if ($client !== 'web' && (time() - $lockedAt) >= 1800 && $holder !== '' && $agentId !== $holder) {
+                return ['success' => false, 'error' => "El lock de la historia {$id} venció y era de otro agente: tómala con claim_task.", 'code' => 409];
+            }
             $newAgent = (time() - $lockedAt) >= 1800 ? $agentId : ($holder !== '' ? $holder : null);
 
             $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_agent = ?, locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")

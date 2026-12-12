@@ -130,7 +130,7 @@ class TaskController
         }
 
         try {
-            $task = $this->board->updateTask($id, $fields, $client, (string)($input['role'] ?? 'user'), $client === 'web');
+            $task = $this->board->updateTask($id, $fields, $client, $actorRole !== '' ? $actorRole : 'user', $client === 'web');
         } catch (\InvalidArgumentException $e) {
             Bootstrap::jsonResponse(['success' => false, 'error' => $e->getMessage()], 422);
         }
@@ -412,7 +412,7 @@ class TaskController
             // Con varios directores del mismo rol, entrega solo el agente que la tomó
             $holder = trim((string)($row['locked_agent'] ?? ''));
             if ($holder !== '' && $client !== 'web' && $agentId !== $holder) {
-                return ['error' => "La historia la tiene otro agente del rol {$locker}: {$holder}. Solo ese agente puede entregarla.", 'code' => 409];
+                return ['error' => "La historia la tiene otro agente del rol {$locker}. Solo ese agente puede entregarla.", 'code' => 409];
             }
 
             $pdo->prepare("UPDATE tasks SET status = 'revision', review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")

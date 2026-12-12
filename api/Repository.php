@@ -390,6 +390,11 @@ class Repository
                 if (($err = self::lockConflict($lock, (string)$roleKey, $agentId, (string)$client)) !== null) {
                     return ['success' => false, 'error' => $err, 'code' => 409];
                 }
+                // En revisión solo el rol que la entregó la retira; si el lock venció, nadie más la revierte
+                $lockOwner = trim((string)($lock['locked_by'] ?? ''));
+                if ($lock['status'] === 'revision' && $status !== 'revision' && $lockOwner !== '' && (string)$roleKey !== $lockOwner) {
+                    return ['success' => false, 'error' => "La historia {$id} está en revisión: la decide el revisor con review_task.", 'code' => 409];
+                }
                 // Empezar una historia sin lock salta dependencias y capacidades: eso solo lo hace claim_task
                 $lockLive = trim((string)($lock['locked_by'] ?? '')) !== ''
                     && (time() - (self::utcTimestamp($lock['locked_at'] ?? null) ?? time())) < 1800;
@@ -464,6 +469,14 @@ class Repository
                         'code'    => 409
                     ];
                 }
+            }
+            // En revisión la historia la decide el revisor: tomarla (aunque el lock haya vencido) borraría la entrega
+            if (($task['status'] ?? '') === 'revision' && $client !== 'web') {
+                return [
+                    'success' => false,
+                    'error'   => "La historia {$id} está en revisión: la decide el revisor con review_task (si pide cambios, vuelve a en_progreso).",
+                    'code'    => 409
+                ];
             }
 
             // Dependencias bloqueantes: no se puede tomar la historia hasta que sus dependencias estén completadas
