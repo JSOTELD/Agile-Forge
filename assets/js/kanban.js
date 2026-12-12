@@ -115,7 +115,8 @@ export function renderKanban() {
         const showModelChip = !!aiModel && aiModel !== globalModel;
         const isLocked = !!t.locked_by;
         // Edad del lock (SQLite guarda UTC sin zona): a los 30 min caduca y otro director puede tomarla
-        const lockMin = isLocked && t.locked_at ? Math.max(0, Math.floor((Date.now() - Date.parse(String(t.locked_at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(t.locked_at) ? '' : 'Z'))) / 60000)) : null;
+        let lockMin = isLocked && t.locked_at ? Math.max(0, Math.floor((Date.now() - Date.parse(String(t.locked_at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(t.locked_at) ? '' : 'Z'))) / 60000)) : null;
+        if (lockMin !== null && !Number.isFinite(lockMin)) lockMin = null;
         const lockStale = lockMin !== null && lockMin >= 30;
         const lockAge = lockMin === null ? '' : (lockStale ? ` · ${tr('lock_stale', 'caducado')}` : ` · ${lockMin} min`);
         const lockWho = t.locked_agent ? ` (${t.locked_agent})` : '';
@@ -135,8 +136,8 @@ export function renderKanban() {
                 </div>
                 <div class="flex items-center gap-1">
                     ${isLocked ? `
-                        <span class="px-1.5 py-0.2 rounded font-mono text-[12px] ${lockStale ? 'bg-amber-950/80 text-amber-300 border-amber-500/50' : 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40'} border flex items-center gap-0.5" title="${escapeHtml(tr('lock_by', 'Tomada por'))} ${escapeHtml(t.locked_by + lockWho + lockAge)}">
-                            <span aria-hidden="true">${lockStale ? '⏳' : '🔒'}</span> ${escapeHtml(roleLabel(t.locked_by) + lockAge)}
+                        <span class="px-1.5 py-0.2 rounded font-mono text-[12px] ${lockStale ? 'bg-amber-950/80 text-amber-300 border-amber-500/50' : 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40'} border flex items-center gap-0.5 whitespace-nowrap min-w-0" title="${escapeHtml(tr('lock_by', 'Tomada por'))} ${escapeHtml(t.locked_by + lockWho + lockAge)}">
+                            <span aria-hidden="true">${lockStale ? '⏳' : '🔒'}</span> <span class="truncate" style="max-width:9rem">${escapeHtml(roleLabel(t.locked_by) + lockAge)}</span>
                         </span>
                     ` : ''}
                     <span class="${priorityBadge[normalizePriority(t.priority)]}" title="${escapeHtml(tr('priority_lbl', 'Prioridad'))}: ${escapeHtml(priorityLabel(t.priority))}">

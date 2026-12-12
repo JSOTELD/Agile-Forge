@@ -38,7 +38,7 @@ graph TD
    - API keys live only in `.env`; the browser only ever sees a hint such as `sk-ant-…a1b2`.
 3. **MCP server (`mcp-server/`)**
    - TypeScript with the official `@modelcontextprotocol/sdk` (**`stdio`** by default + optional stateless **Streamable HTTP** via `--http` / `AGILEFORGE_MCP_TRANSPORT=http`). One codebase, two bundles.
-   - **Control** (full): **41** `zod`-validated tools with `structuredContent` (task locks, dependencies & `get_next_task`, advisory `file_leases`, `heartbeat_task`, structured `handoff_task`, Plan Approval Gate, PRD batch import, Git/PR links, external usage telemetry, global `search_board`, on-demand ISO/framework standards, project switching, meeting minutes, ADRs, memories, sprints). **View** (read-only): **17** tools. Two more tools, `director_instruction` and `ask_agent`, are registered only with `AGILEFORGE_ENGINE_TOOLS=on`.
+   - **Control** (full): **42** `zod`-validated tools with `structuredContent` (task locks, dependencies & `get_next_task`, advisory `file_leases`, `heartbeat_task`, structured `handoff_task`, Plan Approval Gate, PRD batch import, Git/PR links, external usage telemetry, global `search_board`, on-demand ISO/framework standards, project switching, meeting minutes, ADRs, memories, sprints). **View** (read-only): **17** tools. Two more tools, `director_instruction` and `ask_agent`, are registered only with `AGILEFORGE_ENGINE_TOOLS=on`.
    - **Selective toolsets (`AGILEFORGE_TOOLSETS`)**: load only needed groups (`tasks,search,leases,...`) or role presets (`dev`, `qa`, `pm`, `observer`, `full`) to prevent token bloat.
    - **5 native MCP Prompts**: `pick-next-task`, `qa-review`, `handoff`, `plan-sprint`, `triage-bug`.
    - **9 URI Resources + MCP App UI**: `agileforge://sprint/current`, `agileforge://task/{id}`, `agileforge://roles`, `agileforge://decisions`, `agileforge://memories`, `agileforge://meetings/recent`, `agileforge://leases`, `agileforge://standards[/{id}]`, plus the self-contained Kanban **MCP App** at `ui://agileforge/board`.
@@ -164,6 +164,16 @@ Each agent has its own model and effort, so the expensive model is used only whe
 - A story only starts through `claim_task` / `claim_next_task` (dependencies and capabilities are checked there). `update_task_status(en_progreso)` and `heartbeat_task` on an unlocked story return 409.
 - A lock older than 30 minutes expires: the story goes back to the `claim_next_task` queue and the board shows the lock as expired.
 - `agent_id` is a declared identity, not an authenticated one: it prevents accidents between cooperating directors, not a malicious agent on the same token.
+
+Two directors of the same role, side by side (one MCP entry per director, each with its own id):
+
+```json
+{ "mcpServers": {
+  "agileforge": { "command": "node", "args": ["<repo>/plugin/agileforge/server/agileforge-mcp.mjs"],
+    "env": { "AGILEFORGE_API_URL": "http://localhost/<folder>/api", "AGILEFORGE_AGENT_ID": "claude-backend-1" } } } }
+```
+
+Gemini CLI uses the same `env` block in its `settings.json` with another id (`gemini-backend-2`). With Claude Code: `claude mcp add agileforge -e AGILEFORGE_AGENT_ID=claude-backend-1 -- node <repo>/plugin/agileforge/server/agileforge-mcp.mjs`.
 
 ---
 

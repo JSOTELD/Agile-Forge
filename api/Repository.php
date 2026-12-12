@@ -391,7 +391,9 @@ class Repository
                     return ['success' => false, 'error' => $err, 'code' => 409];
                 }
                 // Empezar una historia sin lock salta dependencias y capacidades: eso solo lo hace claim_task
-                if ($status === 'en_progreso' && $lock['status'] !== 'en_progreso' && trim((string)($lock['locked_by'] ?? '')) === '') {
+                $lockLive = trim((string)($lock['locked_by'] ?? '')) !== ''
+                    && (time() - (self::utcTimestamp($lock['locked_at'] ?? null) ?? time())) < 1800;
+                if ($status === 'en_progreso' && $lock['status'] !== 'en_progreso' && !$lockLive) {
                     return ['success' => false, 'error' => "Nadie tiene el lock de la historia {$id}: tómala con claim_task (o claim_next_task), que comprueba dependencias y capacidades.", 'code' => 409];
                 }
             }

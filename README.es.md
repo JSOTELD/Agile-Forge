@@ -38,7 +38,7 @@ graph TD
    - Las claves de API viven solo en `.env`; el navegador solo ve una pista como `sk-ant-…a1b2`.
 3. **Servidor MCP (`mcp-server/`)**
    - TypeScript con el SDK oficial `@modelcontextprotocol/sdk` (**`stdio`** por defecto + **Streamable HTTP** stateless opcional con `--http` / `AGILEFORGE_MCP_TRANSPORT=http`). Un solo código, dos bundles.
-   - **Control** (completo): **41** herramientas validadas con `zod` y `structuredContent` (locks de tareas, dependencias y `get_next_task`, *file leases* `reserve_files`/`release_files`, `heartbeat_task`, `handoff_task` estructurado, *Plan Approval Gate*, importación PRD por lote, enlaces Git/PR, telemetría de uso externa, búsqueda global `search_board`, catálogo de estándares ISO/marcos bajo demanda, cambio de proyecto, actas de reunión, ADR, memorias y sprints). **Vista** (solo lectura): **17** herramientas. Otras dos, `director_instruction` y `ask_agent`, solo se registran con `AGILEFORGE_ENGINE_TOOLS=on`.
+   - **Control** (completo): **42** herramientas validadas con `zod` y `structuredContent` (locks de tareas, dependencias y `get_next_task`, *file leases* `reserve_files`/`release_files`, `heartbeat_task`, `handoff_task` estructurado, *Plan Approval Gate*, importación PRD por lote, enlaces Git/PR, telemetría de uso externa, búsqueda global `search_board`, catálogo de estándares ISO/marcos bajo demanda, cambio de proyecto, actas de reunión, ADR, memorias y sprints). **Vista** (solo lectura): **17** herramientas. Otras dos, `director_instruction` y `ask_agent`, solo se registran con `AGILEFORGE_ENGINE_TOOLS=on`.
    - **Toolsets selectivos (`AGILEFORGE_TOOLSETS`)**: carga solo los grupos necesarios (`tasks,search,leases,...`) o perfiles por rol (`dev`, `qa`, `pm`, `observer`, `full`) para ahorrar tokens.
    - **5 Prompts MCP nativos**: `pick-next-task`, `qa-review`, `handoff`, `plan-sprint`, `triage-bug`.
    - **9 Recursos URI + MCP App UI**: `agileforge://sprint/current`, `agileforge://task/{id}`, `agileforge://roles`, `agileforge://decisions`, `agileforge://memories`, `agileforge://meetings/recent`, `agileforge://leases`, `agileforge://standards[/{id}]`, más la vista Kanban interactiva autocontenida en `ui://agileforge/board`.
@@ -155,6 +155,25 @@ Cada agente tiene su propio modelo y esfuerzo, para usar el modelo caro solo don
 - Una historia llega a `completada` solo de dos maneras: un **humano** la aprueba en la web, o el **rol QA** (`qa_security_guard`) la aprueba con `review_task`, siempre que la historia esté en revisión, tenga evidencia y el revisor **no** sea el agente que la tomó.
 - Cualquier otro intento se rechaza con un mensaje claro (403/409). El Director General tampoco puede completar historias.
 - El lock se libera al completar la historia o devolverla al backlog; `request_changes` la devuelve a en progreso y mantiene el lock del desarrollador.
+
+### Varios directores a la vez (Claude, Gemini…)
+
+- Cada servidor MCP es un **agente**. Da a cada director un id estable con `AGILEFORGE_AGENT_ID` (por ejemplo `claude-backend-1`, `gemini-backend-2`); sin él el id es aleatorio por proceso y un director reiniciado espera 30 minutos a que caduque su propio lock.
+- El lock es del agente que tomó la historia, no de todo el rol: otro director del mismo rol no puede renovarla, cederla, entregarla ni liberar sus reservas (409).
+- Usa `claim_next_task` en lugar de `get_next_task` + `claim_task`: elige y bloquea la siguiente historia desbloqueada en una sola transacción, así dos directores nunca reciben la misma.
+- Una historia solo empieza con `claim_task` / `claim_next_task` (ahí se comprueban dependencias y capacidades). `update_task_status(en_progreso)` y `heartbeat_task` sobre una historia sin lock devuelven 409.
+- Un lock de más de 30 minutos caduca: la historia vuelve a la cola de `claim_next_task` y el tablero lo muestra como caducado.
+- `agent_id` es una identidad declarada, no autenticada: evita accidentes entre directores que cooperan, no a un agente malicioso con el mismo token.
+
+Dos directores del mismo rol, lado a lado (una entrada MCP por director, cada una con su id):
+
+```json
+{ "mcpServers": {
+  "agileforge": { "command": "node", "args": ["<repo>/plugin/agileforge/server/agileforge-mcp.mjs"],
+    "env": { "AGILEFORGE_API_URL": "http://localhost/<carpeta>/api", "AGILEFORGE_AGENT_ID": "claude-backend-1" } } } }
+```
+
+Gemini CLI usa el mismo bloque `env` en su `settings.json` con otro id (`gemini-backend-2`). Con Claude Code: `claude mcp add agileforge -e AGILEFORGE_AGENT_ID=claude-backend-1 -- node <repo>/plugin/agileforge/server/agileforge-mcp.mjs`.
 
 ---
 

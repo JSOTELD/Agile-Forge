@@ -1,13 +1,13 @@
 {
-  "generated_at": "2026-12-12T08:15:47.200Z",
+  "generated_at": "2026-12-12T08:36:53.692Z",
   "agents": 6,
   "rounds": 8,
   "role": "backend_architect",
   "requests": 383,
   "latency_ms": {
-    "p50": 23,
-    "p95": 118,
-    "max": 134
+    "p50": 22,
+    "p95": 113,
+    "max": 126
   },
   "totals": {
     "opportunities": 550,
@@ -40,7 +40,7 @@
       "rate": 0,
       "calls": 26,
       "conflicts": 0,
-      "ms": 500,
+      "ms": 480,
       "atomic": true
     },
     {

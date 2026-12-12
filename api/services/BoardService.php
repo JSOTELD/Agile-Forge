@@ -404,6 +404,14 @@ class BoardService
             if ($st === 'revision' && $client !== 'web') {
                 throw new InvalidArgumentException('No se puede mover directamente a revisión sin evidencia: usa submit_for_review con las pruebas ejecutadas.');
             }
+            if ($st === 'en_progreso' && $client !== 'web') {
+                // Igual que update_task_status: empezar sin lock vigente salta dependencias y capacidades
+                $live = trim((string)($task['locked_by'] ?? '')) !== ''
+                    && (time() - (Repository::utcTimestamp($task['locked_at'] ?? null) ?? time())) < 1800;
+                if (!$live) {
+                    throw new InvalidArgumentException("Nadie tiene el lock de la historia {$id}: tómala con claim_task (o claim_next_task), que comprueba dependencias y capacidades.");
+                }
+            }
             $set[] = 'status = ?';
             $params[] = $st;
             $changes['status'] = $st;
@@ -420,6 +428,16 @@ class BoardService
         }
 
         Database::transaction(function (PDO $pdo) use ($id, $set, $params, $changes, $client, $actor) {
+            if ($client !== 'web') {
+                // Re-chequeo dentro de la transacción: otro director pudo tomar la historia entre la lectura y el UPDATE
+                $st = $pdo->prepare("SELECT locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
+                $st->execute([$id]);
+                $now = $st->fetch() ?: [];
+                $st->closeCursor();
+                if (($err = Repository::lockConflict($now, (string)$actor, Bootstrap::agentId(), $client)) !== null) {
+                    throw new InvalidArgumentException($err);
+                }
+            }
             $params[] = $id;
             $pdo->prepare("UPDATE tasks SET " . implode(', ', $set) . ", updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute($params);
             $type = isset($changes['status']) ? 'status_change' : 'task_updated';

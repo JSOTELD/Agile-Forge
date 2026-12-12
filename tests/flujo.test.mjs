@@ -123,3 +123,27 @@ test('Una historia con el lock caducado vuelve a la cola de claim_next_task y ca
   assert.equal(id, t.id, next.text);
   assert.equal(next.json.locked_agent, 'tribunal-B');
 });
+
+test('update_task tampoco empieza una historia sin claim y el 409 no revela el agente dueño', async () => {
+  const t = await newTask();
+  const up = await action('update_task', { task_id: t.id, status: 'en_progreso', role: 'backend_architect', client: 'claude-code', agent_id: 'tribunal-A' });
+  assert.notEqual(up.status, 200, up.text);
+  const got = await api('GET', `tasks/${t.id}`);
+  assert.equal(got.json.task?.status ?? got.json.status, 'backlog');
+
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const steal = await api('POST', `tasks/${t.id}/claim`, B);
+  assert.equal(steal.status, 409, steal.text);
+  assert.ok(!steal.text.includes('tribunal-A'), steal.text);
+  assert.ok(steal.text.includes('claim_next_task'), steal.text);
+});
+
+test('Plan: el mismo agente no se aprueba cambiando de rol', async () => {
+  const t = await newTask();
+  const sub = await api('POST', `tasks/${t.id}/plan`, { ...PLAN, role_key: 'lead_architect', client: 'claude-code', agent_id: 'tribunal-P' });
+  assert.equal(sub.status, 200, sub.text);
+  const same = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'claude-code', agent_id: 'tribunal-P' });
+  assert.equal(same.status, 403, same.text);
+  const other = await api('POST', `tasks/${t.id}/plan/approve`, { decision: 'approve', reviewer_role: 'qa_security_guard', client: 'claude-code', agent_id: 'tribunal-Q' });
+  assert.equal(other.status, 200, other.text);
+});

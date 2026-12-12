@@ -1046,11 +1046,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Auto-refresco del tablero cada 15 s: varios directores (Claude, Gemini…) lo mueven a la vez.
     // No interrumpe: solo con la pestaña visible, en el tablero, sin modales abiertos ni foco en un campo.
-    setInterval(() => {
-        if (document.hidden || currentTab !== 'kanban') return;
+    let boardRefreshing = false;
+    setInterval(async () => {
+        if (boardRefreshing || document.hidden || currentTab !== 'kanban') return;
         const el = document.activeElement;
         if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
-        if (document.querySelector('dialog[open], [role="dialog"]:not(.hidden), .modal:not(.hidden)')) return;
-        fetchTeamData({ silent: true });
+        // Foco de teclado en una tarjeta o sus botones: re-renderizar lo perdería
+        if (el && el.closest && el.closest('.kanban-card')) return;
+        // Los modales de index.php son <div id="…-modal" class="… hidden">; el chat es un cajón deslizante
+        if (document.querySelector('dialog[open], [role="dialog"]:not(.hidden), [id$="-modal"]:not(.hidden)')) return;
+        const drawer = document.getElementById('chat-drawer');
+        if (drawer && !drawer.classList.contains('translate-x-full')) return;
+        boardRefreshing = true;
+        try {
+            await fetchTeamData({ silent: true });
+        } finally {
+            boardRefreshing = false;
+        }
     }, 15000);
 });

@@ -38,10 +38,10 @@ export function registerPrompts(server, mode) {
         },
     }, ({ role_key, branch }) => userPrompt([
         `Actúa como el rol \`${role_key}\` en AgileForge:`,
-        `1. Llama a \`get_next_task\` con \`role: "${role_key}"\` para obtener la siguiente historia en backlog sin dependencias bloqueantes.`,
+        `1. Llama a \`claim_next_task\` con \`role_key: "${role_key}"\`: elige y bloquea en una sola operación la siguiente historia sin dependencias bloqueantes (con varios directores a la vez, \`get_next_task\` + \`claim_task\` puede chocar).`,
         '2. Si hay historia disponible, llama a `get_task` para leer criterios, DoD y cualquier `handoff` previo.',
         '3. Consulta `search_board` con términos clave de la historia para recuperar memorias y ADRs relevantes.',
-        '4. Toma la historia con `claim_task` y reserva los archivos que vas a editar con `reserve_files`' + (branch ? ` (usando branch: "${branch}")` : '') + '.',
+        '4. Si te asignaron una historia concreta, tómala con `claim_task`. Reserva los archivos que vas a editar con `reserve_files`' + (branch ? ` (usando branch: "${branch}")` : '') + '.',
         '5. Durante tareas largas renueva con `heartbeat_task`; al terminar entrega con `submit_for_review` adjuntando `files_changed` y `tests_run`.',
     ].join('\n')));
     server.registerPrompt('qa-review', {

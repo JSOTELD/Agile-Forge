@@ -194,12 +194,17 @@ trait RepositoryCoordination
         if ((time() - $lockedAt) >= 1800) {
             return null;
         }
+        // Qué puede hacer el agente: esperar a que caduque o tomar otra historia
+        $left = max(1, (int)ceil((1800 - (time() - $lockedAt)) / 60));
+        $hint = " El lock caduca en {$left} min; mientras, toma otra con claim_next_task.";
         if ($task['locked_by'] !== $roleKey) {
-            return "La historia está bloqueada por el rol: {$task['locked_by']}";
+            return "La historia está bloqueada por el rol: {$task['locked_by']}." . $hint
+                . ($roleKey === '' ? ' Si eres el agente que la tomó, indica role_key.' : '');
         }
         $holder = trim((string)($task['locked_agent'] ?? ''));
         if ($holder !== '' && $client !== 'web' && $agentId !== $holder) {
-            return "La historia está bloqueada por otro agente del rol {$task['locked_by']}: {$holder}";
+            return "La historia está bloqueada por otro agente del rol {$task['locked_by']}." . $hint
+                . ' Si eres ese mismo director tras reiniciar, fija AGILEFORGE_AGENT_ID para conservar tu identidad.';
         }
         return null;
     }
@@ -495,6 +500,7 @@ trait RepositoryCoordination
             $plan = [
                 'status'         => 'pending',
                 'submitted_by'   => $roleKey,
+                'submitted_agent' => ($agentId !== null && $agentId !== '') ? $agentId : null,
                 'submitted_at'   => gmdate('Y-m-d\TH:i:s\Z'),
                 'summary'        => $planData['summary'],
                 'steps'          => $planData['steps'] ?? [],
@@ -513,9 +519,9 @@ trait RepositoryCoordination
     }
 
     /** Plan Approval Gate: aprueba o solicita cambios sobre el plan registrado. */
-    public function approvePlan(string $id, string $decision, string $reviewerRole, string $notes = '', string $client = 'mcp'): array
+    public function approvePlan(string $id, string $decision, string $reviewerRole, string $notes = '', string $client = 'mcp', ?string $agentId = null): array
     {
-        return Database::transaction(function (PDO $pdo) use ($id, $decision, $reviewerRole, $notes, $client) {
+        return Database::transaction(function (PDO $pdo) use ($id, $decision, $reviewerRole, $notes, $client, $agentId) {
             $stmt = $pdo->prepare("SELECT id, plan_json FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $task = $stmt->fetch();
@@ -532,6 +538,11 @@ trait RepositoryCoordination
             }
             if ($client !== 'web' && ($plan['submitted_by'] ?? null) === $reviewerRole) {
                 return ['success' => false, 'error' => "El rol '{$reviewerRole}' envió este plan: no puede revisarse a sí mismo.", 'code' => 403];
+            }
+            // Mismo agente cambiando de rol para aprobarse: también es autorrevisión
+            $author = (string)($plan['submitted_agent'] ?? '');
+            if ($client !== 'web' && $author !== '' && $agentId === $author) {
+                return ['success' => false, 'error' => 'Este agente envió el plan: otro agente debe revisarlo.', 'code' => 403];
             }
             $plan['status'] = $decision === 'approve' ? 'approved' : 'changes_requested';
             $plan['reviewed_by'] = $reviewerRole;

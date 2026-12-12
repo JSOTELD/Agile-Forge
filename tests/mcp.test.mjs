@@ -348,12 +348,22 @@ test('MCP P2/P3: Plan Gate, import_prd, link_git, report_usage, structuredConten
     assert.equal(planSub.isError, false, planSub.text);
     assert.equal(planSub.structuredContent.plan.status, 'pending');
 
-    const planApp = await mcp.call('approve_plan', {
-      task_id: t0.id,
-      decision: 'approve',
-      reviewer_role: 'lead_architect',
-      notes: 'Plan limpio y acotado',
-    });
+    // El mismo director (mismo agente MCP) no se revisa su propio plan cambiando de rol
+    const selfApp = await mcp.call('approve_plan', { task_id: t0.id, decision: 'approve', reviewer_role: 'lead_architect' });
+    assert.equal(selfApp.isError, true, 'el autor del plan se lo aprobó a sí mismo');
+    const reviewer = connect(CONTROL, { AGILEFORGE_API_TOKEN: TOKEN, AGILEFORGE_AGENT_ID: 'revisor-contrato' });
+    let planApp;
+    try {
+      await reviewer.init();
+      planApp = await reviewer.call('approve_plan', {
+        task_id: t0.id,
+        decision: 'approve',
+        reviewer_role: 'lead_architect',
+        notes: 'Plan limpio y acotado',
+      });
+    } finally {
+      reviewer.close();
+    }
     assert.equal(planApp.isError, false, planApp.text);
     assert.equal(planApp.structuredContent.plan.status, 'approved');
 

@@ -273,7 +273,7 @@ trait TaskCoordinationEndpoints
             }
         }
         $notes = trim((string)($input['notes'] ?? ''));
-        $res = $this->repo->approvePlan($id, $decision, $reviewer, $notes, $client);
+        $res = $this->repo->approvePlan($id, $decision, $reviewer, $notes, $client, Bootstrap::agentId());
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
         }
