@@ -497,7 +497,7 @@ function renderAgentMemoryItems() {
             <div class="p-6 text-center rounded-2xl bg-slate-950/40 border border-slate-800/80 text-slate-500 space-y-2">
                 <span class="text-3xl block">🧠</span>
                 <p>No hay nodos de memoria registrados para este agente en el proyecto actual.</p>
-                <p class="text-[11px] text-slate-600">Al completar historias de usuario, se auto-consolidan lecciones y avances deterministas aquí.</p>
+                <p class="text-[12px] text-slate-600">Al completar historias de usuario, se auto-consolidan lecciones y avances deterministas aquí.</p>
             </div>
         `;
         return;
@@ -538,10 +538,10 @@ function renderAgentMemoryItems() {
                         ${m.role_id === 'all' ? '<span class="text-[12px] font-mono text-indigo-300 bg-indigo-950/30 px-1 rounded border border-indigo-500/20">Global Equipo</span>' : ''}
                     </div>
                     <div class="flex items-center gap-1.5">
-                        <button onclick="toggleAgentMemory(${jsArg(m.id)}, ${!isActive})" class="text-[11px] px-2 py-0.5 rounded-lg border transition font-mono ${isActive ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-amber-300' : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300 hover:bg-emerald-900/40'}">
+                        <button onclick="toggleAgentMemory(${jsArg(m.id)}, ${!isActive})" class="text-[12px] px-2 py-0.5 rounded-lg border transition font-mono ${isActive ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-amber-300' : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300 hover:bg-emerald-900/40'}">
                             ${isActive ? '⏸️ Desactivar' : '▶️ Activar'}
                         </button>
-                        <button onclick="deleteAgentMemory(${jsArg(m.id)})" class="text-[11px] px-2 py-0.5 rounded-lg bg-rose-950/30 hover:bg-rose-900/50 border border-rose-500/30 text-rose-300 transition" title="Eliminar nodo">
+                        <button onclick="deleteAgentMemory(${jsArg(m.id)})" class="text-[12px] px-2 py-0.5 rounded-lg bg-rose-950/30 hover:bg-rose-900/50 border border-rose-500/30 text-rose-300 transition" title="Eliminar nodo">
                             🗑️
                         </button>
                     </div>
@@ -681,7 +681,7 @@ export function renderRoles() {
                     <label class="block text-[12px] uppercase text-slate-400 font-bold tracking-wider">Motor de IA de este rol</label>
                     ${!roleRouting ? `<span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Actívalo en Motor IA → Enrutamiento Especializado por Rol">Global activo</span>` : ''}
                 </div>
-                <select onchange="changeRoleEngine(${jsArg(r.id)}, this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-[11px] font-mono outline-none focus:border-purple-500 ${!roleRouting ? 'opacity-70' : ''}">
+                <select onchange="changeRoleEngine(${jsArg(r.id)}, this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-[12px] font-mono outline-none focus:border-purple-500 ${!roleRouting ? 'opacity-70' : ''}">
                     <option value="" ${currentVal === '' ? 'selected' : ''}>Heredar (motor global o IA local)</option>
                     <option value="local::" ${currentVal === 'local::' ? 'selected' : ''}>🏠 IA local activa (Ollama / Colibri)</option>
                     ${providers.map(p => `
@@ -719,7 +719,7 @@ export function renderRoles() {
 
                     <p class="text-xs text-slate-300">${escapeHtml(r.specialty)}</p>
                     ${renderCapabilities(r)}
-                    ${isDirector ? `<p class="text-[11px] text-amber-200/90">${escapeHtml(r.description || '')}</p>` : ''}
+                    ${isDirector ? `<p class="text-[12px] text-amber-200/90">${escapeHtml(r.description || '')}</p>` : ''}
                     ${engineSelect}
 
                     <!-- Chips de Skills Asignadas -->

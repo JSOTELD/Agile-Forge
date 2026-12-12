@@ -68,7 +68,7 @@ export function renderLegalPillars(data) {
                         ${statusLabels[p.status] || 'Evaluado'}
                     </span>
                 </div>
-                <p class="text-[11px] text-slate-300 leading-snug">${escapeHtml(p.description || '')}</p>
+                <p class="text-[12px] text-slate-300 leading-snug">${escapeHtml(p.description || '')}</p>
                 <div class="pt-2 border-t border-slate-900 text-[12px] text-slate-400 font-mono">
                     Norma: <span class="text-amber-300/90">${escapeHtml(p.applicable_law || '')}</span>
                 </div>

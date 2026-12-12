@@ -207,7 +207,7 @@ export function renderUxHonestView() {
                         <div class="p-3.5 rounded-2xl bg-slate-950 border ${h.compliant ? 'border-slate-800' : 'border-amber-500/30'} flex items-start justify-between gap-3 hover:border-pink-500/30 transition">
                             <div class="space-y-1">
                                 <span class="font-bold text-white block">${escapeHtml(h.title)}</span>
-                                <p class="text-[11px] text-slate-400 leading-relaxed">${escapeHtml(h.desc)}</p>
+                                <p class="text-[12px] text-slate-400 leading-relaxed">${escapeHtml(h.desc)}</p>
                             </div>
                             <label class="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
                                 <input type="checkbox" data-heuristic-id="${escapeHtml(h.id)}" ${h.compliant ? 'checked' : ''} onchange="toggleHeuristicItem(${jsArg(h.id)}, this.checked)" class="sr-only peer">
@@ -218,7 +218,7 @@ export function renderUxHonestView() {
                 </div>
 
                 <!-- Aviso de honestidad técnica -->
-                <div class="p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-[11px] text-slate-400 flex items-center justify-between">
+                <div class="p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-[12px] text-slate-400 flex items-center justify-between">
                     <span class="flex items-center gap-1.5">
                         <span>🛡️</span> <strong>Transparencia de Auditoría:</strong> Las métricas mostradas corresponden a inspecciones reales del DOM y evaluación humana asistida. No se emiten certificaciones inventadas.
                     </span>

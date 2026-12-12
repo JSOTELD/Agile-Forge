@@ -163,7 +163,7 @@ export function renderKanban() {
             ` : ''}
 
             <!-- Motor IA y Agente Asignado -->
-            <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-900">
+            <div class="flex items-center justify-between text-[12px] text-slate-400 pt-1 border-t border-slate-900">
                 <span class="flex items-center gap-1.5 font-medium text-slate-300" title="${escapeHtml(t.assigned_to || '')}">
                     ${avatarFor(role || t.assigned_to, 24)} <span>${escapeHtml(roleShort)}</span>
                 </span>

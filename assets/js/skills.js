@@ -101,7 +101,7 @@ export function renderSkillsCards() {
                             ${escapeHtml(s.category_name || s.category)}
                         </span>
                     </div>
-                    <p class="text-[11px] text-slate-400 leading-snug">${escapeHtml(s.description || '')}</p>
+                    <p class="text-[12px] text-slate-400 leading-snug">${escapeHtml(s.description || '')}</p>
                 </div>
                 <button type="button" onclick="openSkillDetail(${jsArg(s.id)})" title="Ver Ficha Técnica" class="text-slate-500 hover:text-indigo-400 p-1">
                     ℹ️

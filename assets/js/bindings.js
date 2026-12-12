@@ -44,7 +44,7 @@ export function populateTaskSkillsSelector(roleId) {
         <button type="button" data-skill="${escapeHtml(s)}"
             class="task-skill-chip text-[12px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}">
             ⚡ ${escapeHtml(s)}
-        </button>`).join('') || '<span class="text-[11px] text-slate-500">Este agente no tiene skills asignadas.</span>';
+        </button>`).join('') || '<span class="text-[12px] text-slate-500">Este agente no tiene skills asignadas.</span>';
 
     box.querySelectorAll('.task-skill-chip').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -168,7 +168,7 @@ export function openTaskDetail(taskId) {
     const desc = document.getElementById('detail-task-desc');
     if (desc) desc.value = t.description || '';
     const skills = document.getElementById('detail-task-skills');
-    if (skills) skills.innerHTML = (t.skills || []).map(s => `<span class="text-[12px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">⚡ ${escapeHtml(s)}</span>`).join('') || '<span class="text-[11px] text-slate-500">Sin skills</span>';
+    if (skills) skills.innerHTML = (t.skills || []).map(s => `<span class="text-[12px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">⚡ ${escapeHtml(s)}</span>`).join('') || '<span class="text-[12px] text-slate-500">Sin skills</span>';
     renderReviewBlock(t);
     show('task-detail-modal');
 }
@@ -367,10 +367,10 @@ function renderRegulations() {
     if (badge) badge.textContent = `${jurisRegs.length} activas`;
     if (!box) return;
     box.innerHTML = jurisRegs.map((r, i) => `
-        <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-200">
+        <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-[12px] text-slate-200">
             <span>⚖️ ${escapeHtml(r)}</span>
             <button type="button" data-i="${i}" class="reg-remove text-slate-500 hover:text-rose-400" title="Quitar">✕</button>
-        </div>`).join('') || '<p class="text-[11px] text-slate-500 px-1">Sin normativas activas.</p>';
+        </div>`).join('') || '<p class="text-[12px] text-slate-500 px-1">Sin normativas activas.</p>';
     box.querySelectorAll('.reg-remove').forEach(b => b.addEventListener('click', () => { jurisRegs.splice(+b.dataset.i, 1); renderRegulations(); }));
 }
 
@@ -553,7 +553,7 @@ export function handleProviderChange(providerId, selectedModel = null) {
     if (!hintEl && sel.parentNode) {
         hintEl = document.createElement('p');
         hintEl.id = 'ai-model-hint';
-        hintEl.className = 'text-[11px] text-indigo-300/90 mt-1.5 font-mono leading-relaxed';
+        hintEl.className = 'text-[12px] text-indigo-300/90 mt-1.5 font-mono leading-relaxed';
         sel.parentNode.appendChild(hintEl);
     }
     const updateHint = () => {
@@ -590,17 +590,17 @@ export function renderApiKeys() {
     box.innerHTML = list.map(p => `
         <div class="p-2.5 rounded-xl bg-slate-900/70 border ${p.api_key_configured ? 'border-emerald-500/30' : 'border-slate-800'} space-y-1.5">
             <div class="flex items-center justify-between gap-2">
-                <span class="font-bold text-white text-[11px]">${escapeHtml(p.icon || '')} ${escapeHtml(p.name)}</span>
+                <span class="font-bold text-white text-[12px]">${escapeHtml(p.icon || '')} ${escapeHtml(p.name)}</span>
                 <span class="text-[12px] font-mono ${p.api_key_configured ? 'text-emerald-300' : 'text-slate-500'}">${p.api_key_configured ? '✓ ' + escapeHtml(p.key_hint || (en ? 'configured' : 'configurada')) : (en ? 'no key' : 'sin clave')}</span>
             </div>
             <div class="flex gap-1.5">
                 <input type="password" id="api-key-input-${escapeHtml(p.id)}" autocomplete="off" spellcheck="false"
                     placeholder="${p.api_key_configured ? (en ? 'Paste a new key to replace it' : 'Pega una clave nueva para reemplazarla') : (en ? 'Paste your key here (' : 'Pega aquí tu clave (') + escapeHtml(p.env_key) + ')'}"
-                    class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-[11px] outline-none focus:border-purple-500">
-                <button type="button" onclick="saveApiKey(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">${en ? 'Save' : 'Guardar'}</button>
+                    class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-[12px] outline-none focus:border-purple-500">
+                <button type="button" onclick="saveApiKey(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[12px]">${en ? 'Save' : 'Guardar'}</button>
                 ${p.api_key_configured ? `
-                    <button type="button" onclick="testApiProvider(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px]">${en ? 'Test' : 'Probar'}</button>
-                    <button type="button" onclick="removeApiKey(${jsArg(p.id)})" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 text-[11px]" title="Quitar clave">✕</button>` : ''}
+                    <button type="button" onclick="testApiProvider(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[12px]">${en ? 'Test' : 'Probar'}</button>
+                    <button type="button" onclick="removeApiKey(${jsArg(p.id)})" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 text-[12px]" title="Quitar clave">✕</button>` : ''}
             </div>
             ${p.id === 'anthropic' ? `
                 <div class="flex gap-1.5 items-center">

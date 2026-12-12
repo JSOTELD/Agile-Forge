@@ -112,7 +112,7 @@ export function renderLocalAiControls() {
         btn.setAttribute('aria-checked', status === 'on' ? 'true' : 'false');
         btn.setAttribute('aria-label', 'IA local: ' + texts[status]);
 
-        label.className = 'font-bold font-mono text-[11px] leading-tight ' + ({
+        label.className = 'font-bold font-mono text-[12px] leading-tight ' + ({
             on: 'text-emerald-300', starting: 'text-sky-300', sleep: 'text-sky-300', off: 'text-slate-300', down: 'text-amber-300', none: 'text-slate-500', busy: 'text-slate-400'
         }[status]);
         btn.classList.toggle('border-emerald-500/50', status === 'on');
