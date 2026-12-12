@@ -91,6 +91,17 @@ Install either Control or View:
 /plugin install agileforge-vista@agileforge    # View (read-only observer, instead of Control)
 ```
 
+### Connect the plugin to your panel (once):
+With the panel running (`npm start` or Apache/XAMPP), run in the panel folder:
+```bash
+npm run connect
+```
+It finds the API URL that answers with your token and writes `~/.agileforge/config.json` (the token is never printed). Restart Claude Code (VS Code: `Ctrl+Shift+P` → *Developer: Reload Window*) and run:
+```text
+/agileforge:start
+```
+It checks the connection and shows the sprint and the next story; if something is missing, it tells you what to run.
+
 ### Local development (without installing):
 Launch Claude Code directly loading the plugin directory:
 ```bash

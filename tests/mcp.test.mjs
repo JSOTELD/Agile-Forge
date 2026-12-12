@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { BASE, TOKEN, VIEW_TOKEN, ROOT, newTask } from './helpers.mjs';
 
@@ -11,8 +13,9 @@ const READ_TOOLS = ['get_overview', 'get_sprint_status', 'list_tasks', 'get_task
 const WRITE_TOOLS = ['create_task', 'claim_task', 'claim_next_task', 'heartbeat_task', 'submit_plan', 'approve_plan', 'link_git', 'import_prd', 'handoff_task', 'update_task_status', 'add_comment', 'submit_for_review', 'review_task', 'reserve_files', 'release_files', 'start_meeting', 'add_meeting_turn', 'close_meeting', 'record_decision', 'start_sprint', 'report_usage', 'remember', 'forget', 'list_projects', 'switch_project'];
 
 /** Cliente MCP mínimo por stdio (JSON-RPC delimitado por saltos de línea). */
-function connect(bundle, extraEnv) {
+function connect(bundle, extraEnv, opts = {}) {
   const child = spawn(process.execPath, [bundle], {
+    cwd: opts.cwd,
     env: { ...process.env, AGILEFORGE_API_URL: `${BASE}/api`, AGILEFORGE_HOME: '', AGILEFORGE_CLIENT: 'contract-test', ...extraEnv },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
@@ -68,7 +71,13 @@ function connect(bundle, extraEnv) {
       const text = (r.result?.content || []).map((c) => c.text || '').join('\n');
       return { isError: Boolean(r.error || r.result?.isError), text, structuredContent: r.result?.structuredContent };
     },
-    close() { child.kill(); },
+    /** Termina el proceso; la promesa se cumple al salir (libera su cwd en Windows). */
+    close() {
+      if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      child.kill();
+      return exited;
+    },
   };
 }
 
@@ -565,4 +574,82 @@ test('ask_agent sin motor de IA devuelve la ficha del rol para responder en su n
   } finally {
     mcp.close();
   }
+});
+
+/** Carpeta temporal fuera del repo que hace de HOME y de proyecto abierto (sin .env con token). */
+function isolatedHome(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'af-home-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const env = {
+    HOME: dir,
+    USERPROFILE: dir,
+    AGILEFORGE_API_TOKEN: '',
+    AGILEFORGE_VIEW_TOKEN: '',
+    AGILEFORGE_PROJECT_DIR: dir,
+    CLAUDE_PROJECT_DIR: dir,
+  };
+  return { dir, env };
+}
+
+test('config.json con BOM UTF-8 (PowerShell 5.1) se lee: token y URL desde ~/.agileforge', async (t) => {
+  const { dir, env } = isolatedHome(t);
+  fs.mkdirSync(path.join(dir, '.agileforge'));
+  const json = JSON.stringify({ api_url: `${BASE}/api`, api_token: TOKEN });
+  fs.writeFileSync(path.join(dir, '.agileforge', 'config.json'), `\uFEFF${json}`, 'utf8');
+  const mcp = connect(CONTROL, { ...env, AGILEFORGE_API_URL: '' }, { cwd: dir });
+  try {
+    await mcp.init();
+    const info = JSON.parse((await mcp.call('connection_info')).text);
+    assert.match(info.token, /^configurado/, 'el token de config.json con BOM debe cargarse');
+    assert.match(info.url_origen, /config\.json$/);
+    assert.equal(info.api, 'responde');
+    assert.equal(info.aviso_config, undefined);
+  } finally {
+    await mcp.close();
+  }
+});
+
+test('config.json inválido: connection_info avisa y explica cómo arreglarlo', async (t) => {
+  const { dir, env } = isolatedHome(t);
+  fs.mkdirSync(path.join(dir, '.agileforge'));
+  fs.writeFileSync(path.join(dir, '.agileforge', 'config.json'), '{ api_url: sin comillas }', 'utf8');
+  const mcp = connect(CONTROL, env, { cwd: dir });
+  try {
+    await mcp.init();
+    const info = JSON.parse((await mcp.call('connection_info')).text);
+    assert.equal(info.token, 'NO configurado');
+    assert.match(info.aviso_config, /no es JSON válido/);
+    assert.match(info.como_arreglar, /npm run connect/);
+    assert.ok(!JSON.stringify(info).includes(TOKEN), 'nunca muestra el token');
+  } finally {
+    await mcp.close();
+  }
+});
+
+test('npm run connect: escribe ~/.agileforge/config.json sin BOM con la URL que responde y conserva otras claves', async (t) => {
+  const { dir, env } = isolatedHome(t);
+  const panel = path.join(dir, 'panel');
+  fs.mkdirSync(panel);
+  fs.writeFileSync(path.join(panel, '.env'), `AGILEFORGE_API_TOKEN=${TOKEN}\nAGILEFORGE_VIEW_TOKEN=${VIEW_TOKEN}\n`, 'utf8');
+  fs.mkdirSync(path.join(dir, '.agileforge'));
+  fs.writeFileSync(path.join(dir, '.agileforge', 'config.json'), '\uFEFF{"agente":"conservar"}', 'utf8');
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(ROOT, 'bin', 'conectar-claude.mjs'), '--panel-dir', panel, '--url', 'http://127.0.0.1:9/api'], {
+      env: { ...process.env, ...env, AGILEFORGE_API_URL: `${BASE}/api` },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let text = '';
+    child.stdout.on('data', (d) => { text += d; });
+    child.stderr.on('data', (d) => { text += d; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(text) : reject(new Error(`exit ${code}: ${text}`))));
+  });
+  assert.ok(!out.includes(TOKEN), 'la salida nunca muestra el token');
+  const raw = fs.readFileSync(path.join(dir, '.agileforge', 'config.json'));
+  assert.notDeepEqual([...raw.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'sin BOM');
+  const cfg = JSON.parse(raw.toString('utf8'));
+  assert.equal(cfg.api_url, `${BASE}/api`, 'elige la primera URL que responde con el token');
+  assert.equal(cfg.api_token, TOKEN);
+  assert.equal(cfg.view_token, VIEW_TOKEN);
+  assert.equal(cfg.agente, 'conservar');
 });
