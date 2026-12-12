@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe ejecutivo: varios directores IA en AgileForge</title>
+<meta name="claude:search" content="Informe ejecutivo de la mejora de coordinación de AgileForge cuando varios directores IA trabajan a la vez. Compara antes y después con barras por escenario, latencia y pruebas, y recoge los veredictos de un tribunal de tres jueces externos. Incluye lo que sigue fallando y cómo deshacer el cambio.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f3ee);--soft:light-dark(#4a4f57,#a9bcb2);--line:light-dark(#dde3e0,#1f3328);--mist:light-dark(#eafaf2,#0d2018);--green:#00a862;--band:light-dark(#00a862,#0a7d4a);--bad:light-dark(#c2413a,#ff8a80);--before:light-dark(#b9c0bd,#4b5a53)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05}
+h1{font-size:clamp(32px,5vw,52px);margin:0 0 16px;max-width:20ch}
+h2{font-size:clamp(24px,3vw,32px);margin:0 0 16px}
+h3{font-size:20px;margin:0 0 8px}
+p{max-width:70ch;margin:0 0 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 24px}
+section{padding:48px 0;border-top:1px solid var(--line)}
+.lede{font-size:18px;color:var(--soft)}
+.scroll{overflow-x:auto;display:flex;gap:16px;padding:12px 0;font-size:14px;white-space:nowrap}
+.scroll a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+header{padding:48px 0 24px}
+.band{background:var(--band);color:#fff;padding:40px 0}
+.band .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px;align-items:end}
+.band .num{font-size:clamp(48px,8vw,88px)}
+.band small{display:block;font-size:15px;opacity:.92;margin-top:8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:0;border-top:2px solid var(--ink)}
+.kpi{padding:16px 16px 16px 0;border-bottom:1px solid var(--line)}
+.kpi .num{font-size:36px}
+.kpi .lbl{font-size:14px;color:var(--soft)}
+.kpi .d{font-size:14px;color:var(--green);font-weight:600}
+.bars{display:grid;gap:14px;margin-top:8px}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:12px;align-items:center}
+.row .name{font-size:14px}
+.row .name b{display:block;font-size:15px}
+.track{display:grid;gap:4px}
+.bar{height:16px;border-radius:2px;display:flex;align-items:center}
+.bar span{font-size:13px;margin-left:calc(100% + 6px);white-space:nowrap}
+.b0{background:var(--before)}.b1{background:var(--green)}
+.legend{display:flex;gap:20px;font-size:14px;color:var(--soft);margin:8px 0 0}
+.legend i{display:inline-block;width:12px;height:12px;margin-right:6px;vertical-align:-1px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:32px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--soft);font-weight:600}
+.ok{color:var(--green);font-weight:600}.no{color:var(--bad);font-weight:600}
+.judges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:24px}
+.judge{background:var(--mist);padding:20px}
+.judge .num{font-size:40px}
+.steps{display:grid;gap:12px;counter-reset:s}
+.steps li{list-style:none;padding-left:40px;position:relative}
+.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--bg);display:grid;place-items:center;font-weight:600;font-size:14px}
+ul{padding-left:20px;margin:0}li{margin-bottom:8px;max-width:75ch}
+code{font-size:14px;overflow-wrap:anywhere;background:var(--mist);padding:1px 4px}
+pre{overflow-x:auto;background:var(--mist);padding:16px;font-size:14px}
+footer{padding:32px 0 48px;font-size:14px;color:var(--soft)}
+@media(max-width:600px){.row{grid-template-columns:1fr;gap:4px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+@media print{section{break-inside:avoid-page}.band{-webkit-print-color-adjust:exact;print-color-adjust:exact}.bar,.judge,.steps li::before{-webkit-print-color-adjust:exact;print-color-adjust:exact}.scroll{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="wrap">
+  <p class="lede">AgileForge · rama <code>feat/equipos-de-trabajo</code> · diciembre 2026</p>
+  <h1>Seis directores IA a la vez ya no se pisan: los fallos de coordinación bajaron de 14,9% a 0%</h1>
+  <p class="lede">AgileForge reparte historias entre varios directores IA (Claude, Gemini) que trabajan sobre el mismo tablero. Antes, dos directores podían tomar la misma historia, robarse el lock o editar los mismos archivos. Tras 7 commits, el banco de pruebas no registra ningún fallo. Un tribunal de tres jueces externos revisó cada ronda: la mejora es real, pero quedan huecos de seguridad conocidos.</p>
+  <nav class="scroll" aria-label="Secciones">
+    <a href="#resultado">Resultado</a><a href="#escenarios">Por escenario</a><a href="#latencia">Latencia y pruebas</a><a href="#tribunal">Tribunal</a><a href="#cambios">Qué cambió</a><a href="#pendiente">Qué sigue fallando</a><a href="#metodo">Método y sesgos</a><a href="#rollback">Rollback</a>
+  </nav>
+</header>
+
+<div class="band" id="resultado">
+  <div class="wrap grid">
+    <div><div class="num">−100%</div><small>Fallos de coordinación: 181 de 1.216 oportunidades antes, 0 de 550 después</small></div>
+    <div><div class="num">57% → 0%</div><small>Índice de fallos de coordinación (IFC, media de los 7 escenarios)</small></div>
+    <div><div class="num">−52%</div><small>Latencia mediana por petición: 48 ms → 23 ms</small></div>
+  </div>
+</div>
+
+<section class="wrap" style="border-top:0">
+  <div class="kpis" id="kpis"></div>
+  <p style="margin-top:16px">La meta era una mejora del 50% sobre el estado inicial. Se superó: el fallo ponderado bajó un 100% y la latencia mediana un 52%. El detalle por escenario, con su número de oportunidades antes y después, está justo debajo. Decisión recomendada: <b>integrar la rama</b> y abrir una segunda fase para la identidad de los agentes (ver <a href="#pendiente">qué sigue fallando</a>).</p>
+</section>
+
+<section class="wrap" id="escenarios">
+  <h2>Los tres fallos graves (carrera, robo de lock y visibilidad) desaparecieron</h2>
+  <p>Tasa de fallo por escenario del banco <code>bin/bench-directores.mjs</code>: 6 directores en paralelo, 8 rondas, contra una base SQLite temporal.</p>
+  <div class="legend"><span><i class="b0"></i>Antes (<code>pre-mejora-50</code>)</span><span><i class="b1"></i>Después (HEAD)</span></div>
+  <div class="bars" id="scen"></div>
+</section>
+
+<section class="wrap" id="latencia">
+  <div class="cols">
+    <div>
+      <h2>Más rápido en la mediana, igual en la cola</h2>
+      <p>Milisegundos por petición durante el banco. La cola (p95) no cambia: la dominan las escrituras serializadas de SQLite.</p>
+      <div class="bars" id="lat"></div>
+    </div>
+    <div>
+      <h2>14 pruebas nuevas, ninguna roja</h2>
+      <p>Suite completa (<code>npm test</code>) con base temporal, PHP 8.2. 222 pruebas, 221 pasan y 1 se omite a propósito. CI en GitHub (PHP 8.0, 8.2 y 8.3) en verde.</p>
+      <div class="bars" id="tests"></div>
+      <p style="margin-top:16px;font-size:14px;color:var(--soft)">34 archivos tocados: +1.175 líneas, −159.</p>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="tribunal">
+  <h2>Los tres jueces ven mejora; dos piden cerrar la identidad de los agentes</h2>
+  <p>Tres jueces externos e imparciales (número impar para desempatar), cada uno con un foco distinto. Solo leían el código y lo probaban contra bases temporales: no podían editar. Cada ronda revisó el diff completo desde <code>pre-mejora-50</code>; los hallazgos válidos se corrigieron antes de la ronda siguiente. Ningún juez dictó SIN MEJORA ni EMPEORA en ninguna ronda. Los hallazgos de la ronda 3 que se podían cerrar sin rediseño se corrigieron en <code>67d1cb3</code>, después de su veredicto.</p>
+  <div class="judges" id="judges"></div>
+  <div class="scroll" style="margin-top:24px;display:block;white-space:normal">
+  <table class="stack">
+    <thead><tr><th>Ronda</th><th>Revisó</th><th>Corrección</th><th>Seguridad</th><th>Producto</th><th>Veredicto mayoritario</th></tr></thead>
+    <tbody id="rounds"></tbody>
+  </table>
+  </div>
+</section>
+
+<section class="wrap" id="cambios">
+  <h2>Qué cambió, commit a commit</h2>
+  <table class="stack">
+    <thead><tr><th>Commit</th><th>Cambio</th><th>Problema que resuelve</th></tr></thead>
+    <tbody id="commits"></tbody>
+  </table>
+</section>
+
+<section class="wrap" id="pendiente">
+  <h2>Qué sigue fallando</h2>
+  <p>Ninguno de estos puntos rompe el banco, pero un agente malicioso o un error de configuración puede aprovecharlos. Todos requieren el token compartido de la API.</p>
+  <table class="stack">
+    <thead><tr><th>Severidad</th><th>Hallazgo</th><th>Impacto</th><th>Siguiente paso</th></tr></thead>
+    <tbody id="open"></tbody>
+  </table>
+</section>
+
+<section class="wrap" id="metodo">
+  <h2>Método y sesgos declarados</h2>
+  <ul>
+    <li><b>Línea base:</b> el commit <code>7ceb82f</code>, etiquetado <code>pre-mejora-50</code>, ejecutado en un worktree aislado con el mismo banco.</li>
+    <li><b>IFC simple vs ponderado.</b> El IFC promedia las tasas de 7 escenarios, así que un escenario de 1 oportunidad (S5) pesa igual que uno de 729. Por eso el titular usa el fallo ponderado (fallos totales entre oportunidades totales): 14,9% → 0%.</li>
+    <li><b>Denominadores distintos.</b> Después del cambio el banco hace menos peticiones (383 contra 729) porque <code>claim_next_task</code> sustituye a la pareja consultar-y-tomar. S2 bajó de 120 a 20 oportunidades por el mismo motivo.</li>
+    <li><b>S5 solo mide la API</b>, no lo que ve una persona en el tablero. La visibilidad en pantalla se revisó a mano: insignia de lock, minutos restantes, auto-refresco cada 15 s.</li>
+    <li><b>Una sola corrida</b> por versión, en una máquina local. Las latencias pueden variar ±10 ms entre corridas.</li>
+    <li><b>El banco no mide falsos rechazos.</b> Las pruebas de <code>tests/flujo.test.mjs</code> cubren ese hueco: el dueño legítimo de un lock puede renovarlo, entregar y liberar.</li>
+    <li>El banco se escribió para medir los fallos que luego se corrigieron. Mide bien esos riesgos, pero no es una auditoría completa: por eso existe el tribunal.</li>
+  </ul>
+</section>
+
+<section class="wrap" id="rollback">
+  <h2>Cómo deshacerlo</h2>
+  <p>El estado previo está etiquetado y publicado en GitHub. Hay dos caminos:</p>
+  <ol class="steps">
+    <li><b>Revertir sin reescribir historia (recomendado).</b> Crea commits inversos; la rama sigue publicable.<pre>git revert --no-edit pre-mejora-50..HEAD
+npm test
+git push</pre></li>
+    <li><b>Volver al punto exacto.</b> Reescribe la rama: avisa antes a quien trabaje en ella.<pre>git reset --hard pre-mejora-50
+git push --force-with-lease</pre></li>
+    <li><b>Revertir una sola pieza.</b> Cada commit es independiente; por ejemplo, el auto-refresco del tablero vive en <code>aee1e6e</code>.<pre>git revert --no-edit aee1e6e</pre></li>
+  </ol>
+  <p>No hay migraciones destructivas: las columnas nuevas (<code>locked_agent</code>, <code>submitted_agent</code>) son anulables y el código anterior las ignora.</p>
+</section>
+
+<footer class="wrap">
+  Datos: <code>docs/mejora-50/baseline-bench.json</code> y <code>docs/mejora-50/after-bench.json</code>. PR: <a href="https://github.com/JSOTELD/Agile-Forge/pull/10" style="color:inherit">JSOTELD/Agile-Forge#10</a>.
+</footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n.toLocaleString('es-PE',{maximumFractionDigits:1});
+
+const kpis=[
+  ['181 → 0','fallos de coordinación en el banco','−100%'],
+  ['14,9% → 0%','fallo ponderado','meta 50% superada'],
+  ['48 → 23 ms','latencia p50','−52%'],
+  ['208 → 222','pruebas automatizadas','+14, 0 fallos'],
+  ['3 / 3','jueces que ven mejora','notas: 6,5 → 7,7 de media']
+];
+document.getElementById('kpis').innerHTML=kpis.map(k=>`<div class="kpi"><div class="num">${esc(k[0])}</div><div class="lbl">${esc(k[1])}</div><div class="d">${esc(k[2])}</div></div>`).join('');
+
+const scen=[
+  ['S1','Carrera por la misma historia',40,40,0,40],
+  ['S2','Historias duplicadas en la cola',100,120,0,20],
+  ['S2','Trabajo desperdiciado',0,246,0,26],
+  ['S3','Robo de lock entre agentes',32,32,0,32],
+  ['S4','Choque en reservas de archivos',8,48,0,48],
+  ['S5','Lock invisible para otros',1,1,0,1],
+  ['S6','Errores HTTP 5xx',0,729,0,383]
+];
+document.getElementById('scen').innerHTML=scen.map(([id,t,f0,o0,f1,o1])=>{
+  const r0=100*f0/o0,r1=100*f1/o1;
+  return `<div class="row"><div class="name"><b>${esc(id)} · ${esc(t)}</b>${f0}/${o0} → ${f1}/${o1}</div><div class="track">
+  <div class="bar b0" style="width:${Math.max(r0,.4)}%"><span>${fmt(r0)}%</span></div>
+  <div class="bar b1" style="width:${Math.max(r1,.4)}%"><span>${fmt(r1)}%</span></div></div></div>`}).join('');
+
+const bars=(el,rows,max,unit)=>document.getElementById(el).innerHTML=rows.map(([n,a,b])=>`<div class="row"><div class="name"><b>${esc(n)}</b></div><div class="track">
+  <div class="bar b0" style="width:${78*a/max}%"><span>${a} ${unit}</span></div>
+  <div class="bar b1" style="width:${78*b/max}%"><span>${b} ${unit}</span></div></div></div>`).join('');
+bars('lat',[['p50 (mediana)',48,23],['p95',114,114],['Máximo',157,129]],157,'ms');
+bars('tests',[['Pruebas en la suite',208,222]],222,'');
+
+const judges=[
+  ['Juez 1 · Corrección y concurrencia',[6.5,7,7]],
+  ['Juez 2 · Seguridad',[6,7.5,7.5]],
+  ['Juez 3 · Producto y honestidad de métricas',[7,6.5,8.5]]
+];
+const last=j=>j[1][2];
+document.getElementById('judges').innerHTML=judges.map(j=>`<div class="judge"><h3>${esc(j[0])}</h3><div class="num">${esc(String(last(j)).replace('.',','))}<span style="font-size:20px">/10</span></div><p style="margin:4px 0 0;font-size:14px">Ronda 1: ${String(j[1][0]).replace('.',',')} · Ronda 2: ${String(j[1][1]).replace('.',',')}</p></div>`).join('');
+
+const rounds=[
+  ['1','Lock por agente, claim atómico, puertas, tablero vivo','PARCIAL 6,5','PARCIAL 6','PARCIAL 7','MEJORA PARCIAL'],
+  ['2','Correcciones de la ronda 1 (18e383e)','PARCIAL 7','CONSISTENTE 7,5','PARCIAL 6,5','MEJORA PARCIAL'],
+  ['3','Correcciones de la ronda 2 (593c5c0, 944fd34)','PARCIAL 7','PARCIAL 7,5','CONSISTENTE 8,5','MEJORA PARCIAL']
+];
+document.getElementById('rounds').innerHTML=rounds.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+
+const commits=[
+  ['58c4b84','Lock por agente (agent_id) y claim_next_task atómico','Dos directores del mismo rol tomaban la misma historia; el lock era por rol, no por agente'],
+  ['5fe1ede','Puertas del flujo: plan, entrega y revisión validan al agente','Un agente podía saltarse el plan o entregar una historia ajena'],
+  ['aee1e6e','Tablero vivo cada 15 s con insignia de lock; handoff sin avisos PHP','La persona no veía quién tenía cada historia; avisos "Array to string"'],
+  ['18e383e','Heartbeat sin tomar lock, liberación solo del dueño, huérfanas vuelven a la cola','Hallazgos de la ronda 1 del tribunal'],
+  ['593c5c0','update_task exige lock vivo dentro de la transacción; el plan no se autoaprueba; el 409 no revela al dueño; el refresco no interrumpe modales ni chat','Hallazgos de la ronda 2 del tribunal'],
+  ['944fd34','Bundle MCP de la vista regenerado con el nuevo prompt','Los directores aprenden a usar claim_next_task'],
+  ['67d1cb3','Una historia en revisión no se toma ni se revierte aunque el lock venza; heartbeat no adopta locks ajenos vencidos; ningún 409 revela al dueño','Hallazgos de la ronda 3 (uno de severidad alta)']
+];
+document.getElementById('commits').innerHTML=commits.map(c=>`<tr><td><code>${esc(c[0])}</code></td><td>${esc(c[1])}</td><td>${esc(c[2])}</td></tr>`).join('');
+
+const open=[
+  ['Alta','El agent_id es declarado, no autenticado','Con el token compartido, un agente puede hacerse pasar por otro','Token por agente o firma del agent_id'],
+  ['Media','Un holder vacío actúa como comodín','Un claim por REST sin agent_id lo puede retomar cualquiera del rol','Exigir agent_id en todo claim no web'],
+  ['Media','La puerta del plan es informativa','submit_for_review no exige plan aprobado','Hacerla obligatoria por proyecto'],
+  ['Media','El agent_id del dueño se ve en las lecturas (GET, overview)','Combinado con la fila anterior, facilita suplantar al dueño de un lock','Decidir: ocultarlo a clientes no web o autenticar al agente'],
+  ['Media','Reasignar o cambiar prioridad sin lock','Un agente puede mover assigned_to o subir a crítica una historia ajena libre','Exigir lock o rol de dirección'],
+  ['Media','Reinicio del MCP sin AGILEFORGE_AGENT_ID','El director pierde su lock hasta 30 min (el 409 ya lo explica)','Documentado; persistir el id generado'],
+  ['Baja','reserve_files y submit_plan sobre historias sin lock','Se reservan archivos de una historia que nadie tomó','Exigir lock vivo'],
+  ['Baja','submit_for_review no mira si el lock venció','El dueño puede entregar con el lock vencido hace horas','Tratarlo como en update_task'],
+  ['Baja','Dependencias solo dentro del proyecto','No se bloquean historias que dependen de otro proyecto','Fuera de alcance de esta fase']
+];
+document.getElementById('open').innerHTML=open.map(o=>`<tr><td class="${o[0]==='Alta'?'no':''}">${esc(o[0])}</td><td>${esc(o[1])}</td><td>${esc(o[2])}</td><td>${esc(o[3])}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>
