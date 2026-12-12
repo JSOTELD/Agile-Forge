@@ -132,6 +132,7 @@ import {
 } from './bindings.js';
 
 import { renderDirectorPanel, isPluginMode } from './director.js';
+import { connectBoardStream } from './realtime.js';
 import { avatarFor, roleLabel, statusLabel, roleCan, capabilityLabel, teamRoles } from './roles.js';
 
 // RFC-001: chips con lo que el rol puede hacer en el tablero, y de dónde sale su definición
@@ -1062,16 +1063,42 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }, 12000);
 
-    // Auto-refresco del tablero cada 15 s: varios directores (Claude, Gemini…) lo mueven a la vez.
-    // No interrumpe: solo con la pestaña visible, en el tablero, sin modales abiertos ni foco en un campo.
+    // Tablero en vivo: varios directores (Claude, Gemini…) lo mueven a la vez.
+    // Con el stream SSE conectado se refresca al instante tras cada evento; sin él, cada 15 s.
+    // No interrumpe: solo con la pestaña visible, en el tablero, sin modales abiertos ni foco en un campo;
+    // si está bloqueado, el cambio queda pendiente y se aplica en cuanto se pueda.
     let boardRefreshing = false;
-    setInterval(async () => {
-        if (boardRefreshing || boardRefreshBlocked(document, currentTab)) return;
+    let boardLive = false;
+    let boardPending = false;
+    let boardDebounce = null;
+    const refreshBoard = async () => {
+        if (boardRefreshing || boardRefreshBlocked(document, currentTab)) {
+            boardPending = true;
+            return;
+        }
         boardRefreshing = true;
+        boardPending = false;
         try {
             await fetchTeamData({ silent: true });
+            renderActivityFeed();
         } finally {
             boardRefreshing = false;
         }
+    };
+    setInterval(() => {
+        if (!boardLive || boardPending) refreshBoard();
     }, 15000);
+    connectBoardStream({
+        onStatus: (live) => {
+            boardLive = live;
+            document.documentElement.dataset.boardLive = live ? '1' : '0';
+        },
+        onEvent: (ev) => {
+            if (ev && ev.type === 'qa_review_requested') {
+                showToast(t('qa_requested_title', 'Revisión solicitada'), `${ev.task_id}: ${ev.task_title || ''}`, 'info', 4000);
+            }
+            clearTimeout(boardDebounce);
+            boardDebounce = setTimeout(refreshBoard, 400);
+        },
+    });
 });

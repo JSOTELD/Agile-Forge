@@ -131,6 +131,21 @@ if ($res === 'search' && $method === 'GET') {
 if ($res === 'leases' && $method === 'GET') {
     $taskCtrl->listLeases($_GET);
 }
+if ($res === 'leases' && ($segments[1] ?? '') === 'check' && $method === 'POST') {
+    $taskCtrl->checkLeases(Bootstrap::requireJsonBody());
+}
+if ($res === 'spans' && $method === 'POST') {
+    $taskCtrl->recordSpans(Bootstrap::requireJsonBody());
+}
+if ($res === 'review-queue' && $method === 'GET') {
+    $taskCtrl->reviewQueue($_GET);
+}
+if ($res === 'stream' && $method === 'GET') {
+    $taskCtrl->stream($_GET);
+}
+if ($res === 'export' && ($segments[1] ?? '') === 'agents' && $method === 'GET') {
+    $taskCtrl->exportAgents($_GET);
+}
 
 if ($res === 'standards' && $method === 'GET') {
     require_once __DIR__ . '/services/StandardsCatalog.php';
@@ -192,6 +207,14 @@ if ($res === 'tasks') {
             } else {
                 $taskCtrl->submitPlan($taskId, $input, (string)($input['client'] ?? 'mcp'));
             }
+        } elseif ($subAction === 'budget' && $method === 'POST') {
+            $input = Bootstrap::requireJsonBody();
+            $taskCtrl->setBudget($taskId, $input, (string)($input['client'] ?? 'mcp'));
+        } elseif ($subAction === 'spec' && $method === 'POST') {
+            $input = Bootstrap::requireJsonBody();
+            $taskCtrl->setSpec($taskId, $input, (string)($input['client'] ?? 'mcp'));
+        } elseif ($subAction === 'trace' && $method === 'GET') {
+            $taskCtrl->trace($taskId);
         } elseif ($subAction === 'git' && $method === 'POST') {
             $input = Bootstrap::requireJsonBody();
             $taskCtrl->linkGit($taskId, $input, (string)($input['client'] ?? 'mcp'));

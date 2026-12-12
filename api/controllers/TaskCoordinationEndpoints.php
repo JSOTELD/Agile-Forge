@@ -55,7 +55,7 @@ trait TaskCoordinationEndpoints
             Bootstrap::fail($e->getMessage(), 404);
         }
         if (!$res['success']) {
-            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409), array_intersect_key($res, array_flip(['reason', 'budget', 'task_id'])));
         }
         Bootstrap::jsonResponse($res);
     }
@@ -295,6 +295,13 @@ trait TaskCoordinationEndpoints
         }
         $allowed = ['branch', 'worktree_path', 'pr_url', 'issue_url', 'issue_number', 'commit_sha'];
         $meta = [];
+        // PR por historia: se abre en borrador y QA lo promueve a listo (git_meta.pr_ready)
+        if (array_key_exists('pr_draft', $input) && $input['pr_draft'] !== null) {
+            if (!is_bool($input['pr_draft'])) {
+                Bootstrap::fail('pr_draft debe ser booleano', 422);
+            }
+            $meta['pr_draft'] = $input['pr_draft'];
+        }
         foreach ($allowed as $k) {
             if (array_key_exists($k, $input) && $input[$k] !== null && $input[$k] !== '') {
                 if ($k === 'issue_number') {
@@ -322,7 +329,7 @@ trait TaskCoordinationEndpoints
                 $meta[$k] = $val;
             }
         }
-        if (empty($meta)) {
+        if (empty($meta) || array_keys($meta) === ['pr_draft']) {
             Bootstrap::fail('Debes indicar al menos un campo git: branch, worktree_path, pr_url, issue_url, issue_number o commit_sha', 422);
         }
         $roleKey = isset($input['role_key']) && is_string($input['role_key']) && trim($input['role_key']) !== '' ? trim($input['role_key']) : null;
@@ -392,6 +399,7 @@ trait TaskCoordinationEndpoints
                     'assigned_to' => $task['assigned_to'],
                     'priority'    => $task['priority'],
                     'depends_on'  => $task['depends_on'] ?? [],
+                    'complexity'  => isset($task['complexity']) ? (int)$task['complexity'] : null,
                 ];
             }
             });
@@ -402,7 +410,31 @@ trait TaskCoordinationEndpoints
             Bootstrap::fail($e->getMessage(), $code);
         }
 
-        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created], 201);
+        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created, 'graph' => self::dependencyGraph($created)], 201);
+    }
+
+    /**
+     * Grafo de dependencias del lote: aristas dep -> historia y oleadas (nivel topológico). Las historias de una
+     * misma oleada pueden hacerse en paralelo; al completar una, las de la siguiente se desbloquean solas.
+     */
+    private static function dependencyGraph(array $created): array
+    {
+        $level = [];
+        $edges = [];
+        foreach ($created as $t) {
+            $lvl = 0;
+            foreach ($t['depends_on'] as $dep) {
+                $edges[] = ['from' => $dep, 'to' => $t['id']];
+                $lvl = max($lvl, isset($level[$dep]) ? $level[$dep] + 1 : 1);
+            }
+            $level[$t['id']] = $lvl;
+        }
+        $waves = [];
+        foreach ($level as $id => $l) {
+            $waves[$l][] = $id;
+        }
+        ksort($waves);
+        return ['edges' => $edges, 'waves' => array_values($waves), 'critical_path_length' => $waves ? max(array_keys($waves)) + 1 : 0];
     }
 
     /** Registra telemetría de uso de tokens/costo desde clientes MCP externos. */

@@ -418,6 +418,27 @@ SQL;
         // Directores simultáneos: el lock guarda también qué agente concreto lo tiene, no solo su rol.
         self::addColumnIfMissing($pdo, 'tasks', 'locked_agent', 'TEXT');
         self::addColumnIfMissing($pdo, 'file_leases', 'agent_id', 'TEXT');
+        // Innovaciones 3.1: presupuesto de coste por historia, complejidad 1-10 y spec por historia
+        self::addColumnIfMissing($pdo, 'tasks', 'budget_usd', 'REAL DEFAULT 0.0');
+        self::addColumnIfMissing($pdo, 'tasks', 'complexity', 'INTEGER');
+        self::addColumnIfMissing($pdo, 'tasks', 'spec_json', 'TEXT');
+        // Trazas OpenTelemetry GenAI por historia (spans de llamadas a herramientas MCP)
+        $pdo->exec("CREATE TABLE IF NOT EXISTS agent_spans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id TEXT,
+            trace_id TEXT NOT NULL,
+            span_id TEXT NOT NULL,
+            parent_span_id TEXT,
+            name TEXT NOT NULL,
+            role_key TEXT,
+            agent_id TEXT,
+            status TEXT NOT NULL DEFAULT 'ok',
+            start_ns TEXT NOT NULL,
+            end_ns TEXT NOT NULL,
+            attributes_json TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )");
+        $pdo->exec("CREATE INDEX IF NOT EXISTS idx_agent_spans_task ON agent_spans(task_id, id)");
         self::backfillSprintEnds($pdo);
         self::repairBoardData($pdo);
         self::seedPackRoles($pdo);

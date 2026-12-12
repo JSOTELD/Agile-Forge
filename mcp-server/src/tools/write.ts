@@ -102,11 +102,35 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         issue_url: z.string().max(20000).optional().describe('URL del Issue en GitHub/GitLab'),
         issue_number: z.number().int().positive().optional().describe('Número del issue'),
         commit_sha: z.string().max(20000).optional().describe('Hash del commit'),
+        pr_draft: z.boolean().optional().describe('true si la PR es borrador: la aprobación de QA la marcará como lista (gh pr ready)'),
         role_key: z.string().max(20000).optional(),
         client: z.string().max(20000).optional(),
       },
       annotations: WRITE_IDEMPOTENT,
     }, (a) => post(`tasks/${enc(a.task_id)}/git`, { ...a, client: a.client || dflt }));
+
+    server.registerTool('set_task_budget', {
+      description: 'Fija el presupuesto de coste (USD) de una historia. Aviso al 80 % y bloqueo de nuevas tomas al 100 % (el panel web puede forzarlas). 0 = sin límite.',
+      inputSchema: {
+        task_id: z.string().max(200),
+        budget_usd: z.number().min(0).max(100000).describe('Presupuesto en USD; 0 lo elimina'),
+        role_key: z.string().max(200).optional(),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    }, (a) => post(`tasks/${enc(a.task_id)}/budget`, { budget_usd: a.budget_usd, role_key: a.role_key }));
+
+    server.registerTool('set_task_spec', {
+      description: 'Guarda la spec de una historia (requisitos, diseño, subtareas y ADR que respeta). Versiona por hash y detecta deriva frente al plan aprobado y a decisiones derogadas.',
+      inputSchema: {
+        task_id: z.string().max(200),
+        requirements: z.string().min(1).max(8000).describe('Requisitos y criterios de aceptación'),
+        design: z.string().max(8000).optional().describe('Diseño técnico: módulos, datos, contratos'),
+        tasks: z.array(z.object({ title: z.string().min(1).max(300), done: z.boolean().optional() })).max(50).optional().describe('Subtareas verificables'),
+        decision_ids: z.array(z.string().max(40)).max(30).optional().describe('ADR que la spec respeta, ej. ["ADR-004"]'),
+        role_key: z.string().max(200).optional(),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    }, (a) => post(`tasks/${enc(a.task_id)}/spec`, { ...a, client: dflt }));
 
     server.registerTool('import_prd', {
       description: 'Importa un lote de historias (1 a 30) derivadas de un PRD o issues, resolviendo dependencias relativas (#0, #1...) o por ID real en una sola llamada.',
@@ -249,6 +273,16 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
       },
       annotations: WRITE,
     }, (a) => post(`tasks/${enc(a.task_id)}/leases/release`, { role_key: a.role_key, files: a.files }));
+
+    server.registerTool('check_leases', {
+      description: 'Comprueba si tocar estos archivos choca con reservas de otras historias (lo que hace el hook pre-commit). Libera antes las reservas caducadas o de historias cerradas.',
+      inputSchema: {
+        files: z.array(z.string().min(1).max(1000)).min(1).max(500).describe('Rutas relativas a la raíz del repositorio'),
+        task_id: z.string().max(200).optional().describe('Historia propia: sus reservas no cuentan como conflicto'),
+        project: z.string().max(200).optional(),
+      },
+      annotations: READ_ONLY,
+    }, (a) => post('leases/check', { ...a, client: dflt }));
   }
 
   if (has('meetings')) {
@@ -337,6 +371,26 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
       },
       annotations: WRITE,
     }, (a) => post('usage', a));
+
+    const hexId = (n: number) => z.string().regex(new RegExp(`^[0-9a-fA-F]{${n}}$`));
+    server.registerTool('record_spans', {
+      description: 'Registra spans de herramientas de un agente externo (formato OTel GenAI) en la traza de la historia. El servidor MCP de AgileForge ya traza solo sus propias herramientas.',
+      inputSchema: {
+        spans: z.array(z.object({
+          trace_id: hexId(32),
+          span_id: hexId(16),
+          parent_span_id: hexId(16).optional(),
+          name: z.string().min(1).max(120),
+          start_ns: z.union([z.string().regex(/^\d{1,20}$/), z.number().int().min(0)]),
+          end_ns: z.union([z.string().regex(/^\d{1,20}$/), z.number().int().min(0)]),
+          status: z.enum(['ok', 'error']).default('ok'),
+          task_id: z.string().max(200).optional(),
+          attributes: z.record(z.union([z.string().max(500), z.number(), z.boolean()])).optional(),
+        })).min(1).max(200),
+        role_key: z.string().max(200).optional(),
+      },
+      annotations: WRITE,
+    }, (a) => post('spans', a));
   }
 
   if (has('memory')) {

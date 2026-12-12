@@ -84,7 +84,7 @@ server.stderr.on('data', (d) => { serverLog += d; });
 let code = 1;
 try {
   await waitForServer(base, server);
-  const files = fs.readdirSync(path.join(root, 'tests')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => path.join(root, 'tests', f));
+  const files = fs.readdirSync(path.join(root, 'tests')).filter((f) => f.endsWith('.test.mjs') && (!process.env.AF_TEST_ONLY || f.includes(process.env.AF_TEST_ONLY))).sort().map((f) => path.join(root, 'tests', f));
   // Asíncrono a propósito: con spawnSync nadie leería el stderr de PHP y el servidor se bloquearía al llenarse el pipe.
   code = await new Promise((resolve) => {
     const run = spawn(process.execPath, ['--test', '--test-concurrency=1', ...files], {

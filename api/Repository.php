@@ -17,6 +17,7 @@ require_once __DIR__ . '/RepositoryFullState.php';
 require_once __DIR__ . '/RepositoryReadModels.php';
 require_once __DIR__ . '/RepositoryMemory.php';
 require_once __DIR__ . '/RepositoryCoordination.php';
+require_once __DIR__ . '/RepositoryInnovation.php';
 
 use AgileForge\Services\EngineService;
 use AgileForge\Services\LlmService;
@@ -28,6 +29,7 @@ class Repository
     use RepositoryReadModels;
     use RepositoryMemory;
     use RepositoryCoordination;
+    use RepositoryInnovation;
 
     private PDO $db;
     private LlmService $llm;
@@ -345,7 +347,11 @@ class Repository
         $row['handoff'] = json_decode((string)($row['handoff_json'] ?? 'null'), true);
         $row['git_meta'] = json_decode((string)($row['git_meta_json'] ?? 'null'), true);
         $row['plan'] = json_decode((string)($row['plan_json'] ?? 'null'), true);
-        unset($row['skills_json'], $row['review_evidence_json'], $row['depends_on_json'], $row['handoff_json'], $row['git_meta_json'], $row['plan_json']);
+        $row['spec'] = json_decode((string)($row['spec_json'] ?? 'null'), true);
+        unset($row['skills_json'], $row['review_evidence_json'], $row['depends_on_json'], $row['handoff_json'], $row['git_meta_json'], $row['plan_json'], $row['spec_json']);
+        $row['blocked_by'] = $this->blockedBy($row['depends_on']);
+        $row['budget'] = $this->budgetStatus($id);
+        $row['spec_drift'] = is_array($row['spec']) ? $this->specDrift($id) : null;
 
         // Agregar comentarios y eventos
         $cStmt = $this->db->prepare("SELECT * FROM comments WHERE task_id = ? ORDER BY created_at ASC");
@@ -424,6 +430,8 @@ class Repository
             $eStmt = $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, ?, ?)");
             $payload = json_encode(['status' => $status, 'note' => $note], JSON_UNESCAPED_UNICODE);
             $eStmt->execute([$id, $roleKey, $client, 'status_change', $payload]);
+            // Disparadores de columna: a Revisión avisa a QA; a Completada desbloquea dependientes
+            $unblocked = $this->fireColumnTriggers($pdo, $id, $status, $roleKey, (string)$client);
 
             if ($note) {
                 $cStmt = $pdo->prepare("INSERT INTO comments (id, task_id, author_role, author_name, avatar, content) VALUES (?, ?, ?, ?, ?, ?)");
@@ -437,7 +445,7 @@ class Repository
                 ]);
             }
 
-            return ['success' => true];
+            return ['success' => true, 'unblocked' => $unblocked];
         });
     }
 
@@ -532,6 +540,11 @@ class Repository
     /** Escribe el lock de una historia y su evento 'claimed'. Llamar solo dentro de Database::transaction. */
     private function writeClaim(PDO $pdo, string $id, string $roleKey, string $client, ?string $agentId, string $action): array
     {
+        // Presupuesto de coste: al 100 % un agente no toma la historia; al 80 % la toma con aviso
+        $gate = $this->budgetGate($id, $client);
+        if (!$gate['ok']) {
+            return ['success' => false, 'error' => $gate['error'], 'code' => $gate['code'], 'reason' => $gate['reason'], 'budget' => $gate['budget']];
+        }
         $uStmt = $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_agent = ?, locked_at = CURRENT_TIMESTAMP, status = 'en_progreso', assigned_to = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
         $uStmt->execute([$roleKey, $agentId, $roleKey, $id]);
 
@@ -539,7 +552,11 @@ class Repository
         $payload = json_encode(['action' => $action, 'role' => $roleKey, 'agent_id' => $agentId], JSON_UNESCAPED_UNICODE);
         $eStmt->execute([$id, $roleKey, $client, 'claimed', $payload]);
 
-        return ['success' => true, 'task_id' => $id, 'locked_by' => $roleKey, 'locked_agent' => $agentId];
+        $out = ['success' => true, 'task_id' => $id, 'locked_by' => $roleKey, 'locked_agent' => $agentId];
+        if (!empty($gate['warning'])) {
+            $out['budget_warning'] = $gate['warning'];
+        }
+        return $out;
     }
 
     /**
@@ -567,6 +584,9 @@ class Repository
             }
             $id = (string)$next['task']['id'];
             $res = $this->writeClaim($pdo, $id, $roleKey, $client, $agentId, 'claim_next_task');
+            if (empty($res['success'])) {
+                return $res + ['task_id' => $id, 'project_id' => $next['project_id']];
+            }
             $task = $next['task'];
             $task['status'] = 'en_progreso';
             return $res + ['task' => $task, 'project_id' => $next['project_id'], 'blocked_count' => $next['blocked_count']];

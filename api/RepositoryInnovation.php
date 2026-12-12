@@ -1,0 +1,758 @@
+<?php
+/**
+ * AgileForge - Innovaciones 3.1 (capa de datos)
+ * Presupuesto de coste por historia y sprint, guard de reservas de archivos, desbloqueo automático
+ * de dependencias, complejidad estimada, spec por historia con detección de deriva y cola de revisión.
+ */
+
+declare(strict_types=1);
+
+namespace AgileForge;
+
+use PDO;
+
+trait RepositoryInnovation
+{
+    /** Umbral de aviso de presupuesto (fracción consumida). */
+    public static float $budgetWarnRatio = 0.8;
+
+    /** Un lock sin heartbeat durante este tiempo se considera abandonado (igual que claim_task). */
+    // Sin constante: un trait con const da error fatal en PHP < 8.2 (mínimo de la CI: 8.0)
+    private static function staleLockSeconds(): int
+    {
+        return 1800;
+    }
+
+    // ---------------------------------------------------------------- Presupuestos
+
+    /**
+     * Gasto frente a presupuesto de la historia y del sprint activo de su proyecto.
+     * state: none (sin presupuesto), ok, warning (>= 80 %) o exceeded (>= 100 %).
+     */
+    public function budgetStatus(string $taskId): ?array
+    {
+        $stmt = $this->db->prepare("SELECT id, COALESCE(NULLIF(project_id, ''), 'default') AS pid, COALESCE(budget_usd, 0) AS budget FROM tasks WHERE id = ?");
+        $stmt->execute([$taskId]);
+        $task = $stmt->fetch();
+        $stmt->closeCursor();
+        if (!$task) {
+            return null;
+        }
+        $spent = $this->db->prepare("SELECT COALESCE(SUM(estimated_cost_usd), 0) FROM ai_token_usage WHERE task_id = ?");
+        $spent->execute([$taskId]);
+        $taskScope = self::budgetScope((float)$task['budget'], (float)$spent->fetchColumn());
+
+        $sprintScope = self::budgetScope(0.0, 0.0);
+        $sprint = $this->getActiveSprint((string)$task['pid']);
+        if ($sprint) {
+            $s = $this->db->prepare("SELECT COALESCE(SUM(estimated_cost_usd), 0) FROM ai_token_usage WHERE sprint_id = ?");
+            $s->execute([(string)$sprint['id']]);
+            $sprintScope = self::budgetScope((float)($sprint['budget_usd'] ?? 0), (float)$s->fetchColumn());
+            $sprintScope['sprint_id'] = (string)$sprint['id'];
+        }
+
+        $rank = ['none' => 0, 'ok' => 1, 'warning' => 2, 'exceeded' => 3];
+        $state = $rank[$taskScope['state']] >= $rank[$sprintScope['state']] ? $taskScope['state'] : $sprintScope['state'];
+        $messages = [];
+        foreach (['historia' => $taskScope, 'sprint' => $sprintScope] as $label => $sc) {
+            if ($sc['state'] === 'exceeded') {
+                $messages[] = sprintf('Presupuesto de %s agotado: %.4f de %.2f USD (%d %%).', $label, $sc['spent_usd'], $sc['budget_usd'], (int)round($sc['ratio'] * 100));
+            } elseif ($sc['state'] === 'warning') {
+                $messages[] = sprintf('Presupuesto de %s al %d %%: %.4f de %.2f USD.', $label, (int)round($sc['ratio'] * 100), $sc['spent_usd'], $sc['budget_usd']);
+            }
+        }
+        return ['state' => $state, 'task' => $taskScope, 'sprint' => $sprintScope, 'messages' => $messages];
+    }
+
+    private static function budgetScope(float $budget, float $spent): array
+    {
+        $budget = max(0.0, $budget);
+        $spent = max(0.0, $spent);
+        if ($budget <= 0.0) {
+            return ['budget_usd' => 0.0, 'spent_usd' => round($spent, 6), 'ratio' => 0.0, 'remaining_usd' => null, 'state' => 'none'];
+        }
+        $ratio = $spent / $budget;
+        $state = $ratio >= 1.0 ? 'exceeded' : ($ratio >= self::$budgetWarnRatio ? 'warning' : 'ok');
+        return [
+            'budget_usd'    => round($budget, 6),
+            'spent_usd'     => round($spent, 6),
+            'ratio'         => round($ratio, 4),
+            'remaining_usd' => round(max(0.0, $budget - $spent), 6),
+            'state'         => $state,
+        ];
+    }
+
+    /**
+     * Puerta de presupuesto al tomar una historia. Un agente no toma trabajo con el presupuesto agotado
+     * (409 budget_exceeded); el panel web sí puede, porque es la decisión humana de gastar más.
+     */
+    public function budgetGate(string $taskId, string $client): array
+    {
+        $b = $this->budgetStatus($taskId);
+        if ($b === null) {
+            return ['ok' => true, 'budget' => null];
+        }
+        if ($b['state'] === 'exceeded' && $client !== 'web') {
+            return [
+                'ok'     => false,
+                'error'  => implode(' ', $b['messages']) . ' Sube el presupuesto (set_task_budget o el panel) antes de seguir gastando.',
+                'code'   => 409,
+                'reason' => 'budget_exceeded',
+                'budget' => $b,
+            ];
+        }
+        return ['ok' => true, 'budget' => $b, 'warning' => in_array($b['state'], ['warning', 'exceeded'], true) ? implode(' ', $b['messages']) : null];
+    }
+
+    public function setTaskBudget(string $id, float $budgetUsd, ?string $roleKey, string $client): array
+    {
+        if (!is_finite($budgetUsd) || $budgetUsd < 0 || $budgetUsd > 100000) {
+            return ['success' => false, 'error' => 'budget_usd debe ser un número entre 0 y 100000 (0 = sin límite)', 'code' => 422];
+        }
+        return Database::transaction(function (PDO $pdo) use ($id, $budgetUsd, $roleKey, $client) {
+            $u = $pdo->prepare("UPDATE tasks SET budget_usd = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+            $u->execute([round($budgetUsd, 6), $id]);
+            if ($u->rowCount() === 0) {
+                return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
+            }
+            $this->insertEvent($pdo, $id, $roleKey, $client, 'budget_set', ['budget_usd' => round($budgetUsd, 6)]);
+            return ['success' => true, 'task_id' => $id, 'budget' => $this->budgetStatus($id)];
+        });
+    }
+
+    // ---------------------------------------------------------------- Guard de reservas de archivos
+
+    /**
+     * Libera reservas que ya no protegen a nadie: vencidas, de historias que no están en curso
+     * o cuyo lock lleva más de 30 minutos sin heartbeat (agente caído).
+     */
+    public function purgeStaleLeases(PDO $pdo, string $projectId): int
+    {
+        $now = gmdate('Y-m-d H:i:s');
+        $pdo->prepare("DELETE FROM file_leases WHERE expires_at <= ?")->execute([$now]);
+
+        $stmt = $pdo->prepare("SELECT DISTINCT l.task_id, t.status, t.locked_at, t.locked_by
+                               FROM file_leases l LEFT JOIN tasks t ON t.id = l.task_id
+                               WHERE l.project_id = ?");
+        $stmt->execute([$projectId]);
+        $released = 0;
+        foreach ($stmt->fetchAll() as $r) {
+            $reason = null;
+            if ($r['status'] === null) {
+                $reason = 'historia inexistente';
+            } elseif ($r['status'] !== 'en_progreso') {
+                $reason = "historia en '{$r['status']}'";
+            } elseif (trim((string)($r['locked_by'] ?? '')) === ''
+                || (time() - (self::utcTimestamp($r['locked_at'] ?? null) ?? 0)) >= self::staleLockSeconds()) {
+                $reason = 'lock abandonado (sin heartbeat en 30 min)';
+            }
+            if ($reason === null) {
+                continue;
+            }
+            $d = $pdo->prepare("DELETE FROM file_leases WHERE project_id = ? AND task_id = ?");
+            $d->execute([$projectId, $r['task_id']]);
+            $released += $d->rowCount();
+            if ($r['status'] !== null) {
+                $this->insertEvent($pdo, (string)$r['task_id'], 'system', 'guard', 'leases_force_released', ['reason' => $reason, 'count' => $d->rowCount()]);
+            }
+        }
+        return $released;
+    }
+
+    /**
+     * Comprueba si un conjunto de archivos (p. ej. los preparados para un commit) choca con reservas de otro.
+     * Una reserva es propia si coincide el agent_id o la historia; una reserva de carpeta ("src/api/") cubre todo lo que cuelga de ella.
+     */
+    public function checkLeases(?string $projectId, array $files, ?string $agentId, ?string $taskId): array
+    {
+        $pid = (string)($this->resolveProject($projectId)['id'] ?? 'default');
+        $normalized = [];
+        foreach ($files as $f) {
+            if (!is_string($f)) {
+                continue;
+            }
+            $np = self::normalizeLeasePath($f);
+            if ($np !== '' && !in_array($np, $normalized, true)) {
+                $normalized[] = $np;
+            }
+        }
+        $agentId = $agentId !== null && trim($agentId) !== '' ? trim($agentId) : null;
+        $taskId = $taskId !== null && trim($taskId) !== '' ? trim($taskId) : null;
+
+        return Database::transaction(function (PDO $pdo) use ($pid, $normalized, $agentId, $taskId) {
+            $released = $this->purgeStaleLeases($pdo, $pid);
+            $stmt = $pdo->prepare("SELECT task_id, role_key, agent_id, file_path, branch, expires_at FROM file_leases WHERE project_id = ?");
+            $stmt->execute([$pid]);
+            $leases = $stmt->fetchAll();
+
+            $conflicts = [];
+            foreach ($normalized as $file) {
+                foreach ($leases as $l) {
+                    $lp = rtrim((string)$l['file_path'], '/');
+                    $covers = $file === $lp || str_starts_with($file, $lp . '/');
+                    if (!$covers) {
+                        continue;
+                    }
+                    $own = ($agentId !== null && (string)($l['agent_id'] ?? '') === $agentId)
+                        || ($taskId !== null && (string)$l['task_id'] === $taskId);
+                    if ($own) {
+                        continue;
+                    }
+                    $conflicts[] = [
+                        'file'       => $file,
+                        'lease_path' => (string)$l['file_path'],
+                        'task_id'    => (string)$l['task_id'],
+                        'role_key'   => (string)$l['role_key'],
+                        'agent_id'   => $l['agent_id'] ?: null,
+                        'branch'     => $l['branch'] ?: null,
+                        'expires_at' => self::iso($l['expires_at']),
+                    ];
+                }
+            }
+            return [
+                'success'        => true,
+                'ok'             => empty($conflicts),
+                'project_id'     => $pid,
+                'checked'        => count($normalized),
+                'released_stale' => $released,
+                'conflicts'      => $conflicts,
+            ];
+        });
+    }
+
+    // ---------------------------------------------------------------- Dependencias y complejidad
+
+    /** Dependencias que aún no están completadas (para mostrar "bloqueada por"). */
+    public function blockedBy(array $dependsOn): array
+    {
+        $deps = array_values(array_filter(array_map('strval', $dependsOn), fn($d) => $d !== ''));
+        if (!$deps) {
+            return [];
+        }
+        $ph = implode(',', array_fill(0, count($deps), '?'));
+        $stmt = $this->db->prepare("SELECT id, title, status FROM tasks WHERE id IN ({$ph})");
+        $stmt->execute($deps);
+        $found = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $found[(string)$r['id']] = $r;
+        }
+        $out = [];
+        foreach ($deps as $d) {
+            $r = $found[$d] ?? null;
+            if ($r === null) {
+                $out[] = ['id' => $d, 'title' => null, 'status' => 'inexistente'];
+            } elseif ($r['status'] !== 'completada') {
+                $out[] = ['id' => $d, 'title' => $r['title'], 'status' => $r['status']];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Al completarse una historia, avisa (evento "unblocked" + comentario) a las que dependían de ella
+     * y ya tienen todas sus dependencias hechas: quedan listas para claim_next_task.
+     */
+    public function unblockDependents(PDO $pdo, string $doneId, string $client = 'system'): array
+    {
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], json_encode($doneId, JSON_UNESCAPED_UNICODE)) . '%';
+        $stmt = $pdo->prepare("SELECT id, depends_on_json FROM tasks WHERE status = 'backlog' AND depends_on_json LIKE ? ESCAPE '\\'");
+        $stmt->execute([$like]);
+        $candidates = $stmt->fetchAll();
+        $unblocked = [];
+        foreach ($candidates as $c) {
+            $deps = json_decode((string)($c['depends_on_json'] ?? '[]'), true) ?: [];
+            if (!in_array($doneId, $deps, true)) {
+                continue;
+            }
+            $ph = implode(',', array_fill(0, count($deps), '?'));
+            $q = $pdo->prepare("SELECT COUNT(*) FROM tasks WHERE id IN ({$ph}) AND status = 'completada'");
+            $q->execute($deps);
+            if ((int)$q->fetchColumn() !== count($deps)) {
+                continue;
+            }
+            $this->insertEvent($pdo, (string)$c['id'], 'system', $client, 'unblocked', ['by' => $doneId, 'depends_on' => $deps]);
+            $pdo->prepare("INSERT INTO comments (id, task_id, author_role, author_name, avatar, content) VALUES (?, ?, 'system', 'AgileForge', '🔓', ?)")
+                ->execute(['COM-' . uniqid('', true), (string)$c['id'], "Desbloqueada: {$doneId} se completó y todas sus dependencias están hechas."]);
+            $unblocked[] = (string)$c['id'];
+        }
+        return $unblocked;
+    }
+
+    /**
+     * Complejidad 1-10. Si no se indica, se estima con los puntos, el número de dependencias,
+     * el tamaño del texto y palabras de riesgo (migración, seguridad, concurrencia…).
+     */
+    public static function estimateComplexity(int $points, int $depCount, string $text): int
+    {
+        $base = [1 => 2, 2 => 3, 3 => 4, 5 => 6, 8 => 8, 13 => 9, 21 => 10][$points] ?? 4;
+        if ($depCount >= 2) {
+            $base++;
+        }
+        if (mb_strlen($text) > 800) {
+            $base++;
+        }
+        if (preg_match('/\b(migraci[oó]n|migration|seguridad|security|auth|concurren|pago|payment|refactor|cifrado|encrypt|tiempo real|realtime)/iu', $text)) {
+            $base++;
+        }
+        return max(1, min(10, $base));
+    }
+
+    /** Valida una complejidad dada (1-10) o devuelve null si no viene. */
+    public static function cleanComplexity($value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (!is_numeric($value) || (int)$value != $value || (int)$value < 1 || (int)$value > 10) {
+            throw new \InvalidArgumentException('complexity debe ser un entero entre 1 y 10');
+        }
+        return (int)$value;
+    }
+
+    // ---------------------------------------------------------------- Spec por historia
+
+    /**
+     * Guarda la spec de una historia (requisitos, diseño, subtareas y ADR en que se apoya).
+     * Cada versión lleva un hash: si cambia después de aprobar el plan, hay deriva.
+     */
+    public function setSpec(string $id, array $in, ?string $roleKey, string $client): array
+    {
+        $req = trim((string)($in['requirements'] ?? ''));
+        $design = trim((string)($in['design'] ?? ''));
+        if ($req === '' || mb_strlen($req) > 8000 || mb_strlen($design) > 8000) {
+            return ['success' => false, 'error' => 'requirements es obligatorio; requirements y design admiten hasta 8000 caracteres', 'code' => 422];
+        }
+        $tasks = [];
+        foreach ((array)($in['tasks'] ?? []) as $t) {
+            $title = trim((string)(is_array($t) ? ($t['title'] ?? '') : $t));
+            if ($title === '' || mb_strlen($title) > 300) {
+                return ['success' => false, 'error' => 'Cada subtarea de la spec necesita un título de 1 a 300 caracteres', 'code' => 422];
+            }
+            $tasks[] = ['title' => $title, 'done' => is_array($t) && !empty($t['done'])];
+        }
+        if (count($tasks) > 50) {
+            return ['success' => false, 'error' => 'La spec admite como máximo 50 subtareas', 'code' => 422];
+        }
+        $decisionIds = [];
+        foreach ((array)($in['decision_ids'] ?? []) as $d) {
+            $d = trim((string)$d);
+            if ($d !== '' && !in_array($d, $decisionIds, true)) {
+                $decisionIds[] = $d;
+            }
+        }
+
+        return Database::transaction(function (PDO $pdo) use ($id, $req, $design, $tasks, $decisionIds, $roleKey, $client) {
+            $s = $pdo->prepare("SELECT spec_json FROM tasks WHERE id = ?");
+            $s->execute([$id]);
+            $row = $s->fetch();
+            $s->closeCursor();
+            if (!$row) {
+                return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
+            }
+            $prev = json_decode((string)($row['spec_json'] ?? 'null'), true);
+            $core = ['requirements' => $req, 'design' => $design, 'tasks' => array_column($tasks, 'title'), 'decision_ids' => $decisionIds];
+            $spec = [
+                'requirements' => $req,
+                'design'       => $design,
+                'tasks'        => $tasks,
+                'decision_ids' => $decisionIds,
+                'hash'         => hash('sha256', json_encode($core, JSON_UNESCAPED_UNICODE)),
+                'version'      => (int)($prev['version'] ?? 0) + 1,
+                'updated_by'   => $roleKey,
+                'updated_at'   => gmdate('Y-m-d\TH:i:s\Z'),
+            ];
+            $pdo->prepare("UPDATE tasks SET spec_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                ->execute([json_encode($spec, JSON_UNESCAPED_UNICODE), $id]);
+            $this->insertEvent($pdo, $id, $roleKey, $client, 'spec_updated', ['version' => $spec['version'], 'hash' => $spec['hash'], 'decision_ids' => $decisionIds]);
+            return ['success' => true, 'task_id' => $id, 'spec' => $spec, 'drift' => $this->specDrift($id)];
+        });
+    }
+
+    /**
+     * Deriva entre la spec y la realidad:
+     *  - error: ADR citada que no existe o ya no está vigente (superseded/deprecated/rejected);
+     *  - error: la spec cambió después de aprobar el plan (el plan aprobado ya no describe lo que se construye);
+     *  - warning: subtareas de la spec sin marcar como hechas.
+     */
+    public function specDrift(string $id): ?array
+    {
+        $s = $this->db->prepare("SELECT spec_json, plan_json FROM tasks WHERE id = ?");
+        $s->execute([$id]);
+        $row = $s->fetch();
+        $s->closeCursor();
+        if (!$row) {
+            return null;
+        }
+        $spec = json_decode((string)($row['spec_json'] ?? 'null'), true);
+        if (!is_array($spec)) {
+            return null;
+        }
+        $issues = [];
+        $ids = (array)($spec['decision_ids'] ?? []);
+        if ($ids) {
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $q = $this->db->prepare("SELECT id, code, title, status FROM decisions WHERE id IN ({$ph}) OR code IN ({$ph})");
+            $q->execute(array_merge($ids, $ids));
+            $found = [];
+            foreach ($q->fetchAll() as $d) {
+                $found[(string)$d['id']] = $d;
+                if (!empty($d['code'])) {
+                    $found[(string)$d['code']] = $d;
+                }
+            }
+            foreach ($ids as $did) {
+                $d = $found[$did] ?? null;
+                if ($d === null) {
+                    $issues[] = ['severity' => 'error', 'type' => 'decision_missing', 'decision_id' => $did, 'message' => "La spec cita la decisión {$did}, que no existe."];
+                } elseif (in_array(strtolower((string)$d['status']), ['superseded', 'deprecated', 'rejected', 'reemplazada', 'obsoleta', 'rechazada'], true)) {
+                    $issues[] = ['severity' => 'error', 'type' => 'decision_not_current', 'decision_id' => $did, 'message' => "La decisión {$did} ({$d['title']}) está '{$d['status']}': revisa la spec."];
+                }
+            }
+        }
+        $plan = json_decode((string)($row['plan_json'] ?? 'null'), true);
+        if (is_array($plan) && ($plan['status'] ?? '') === 'approved' && !empty($plan['spec_hash']) && $plan['spec_hash'] !== ($spec['hash'] ?? '')) {
+            $issues[] = ['severity' => 'error', 'type' => 'spec_changed_after_plan', 'message' => 'La spec cambió después de aprobar el plan: envía un plan nuevo (submit_plan) o reconoce la deriva al entregar.'];
+        }
+        $pending = array_values(array_filter((array)($spec['tasks'] ?? []), fn($t) => empty($t['done'])));
+        if ($pending) {
+            $issues[] = ['severity' => 'warning', 'type' => 'spec_tasks_pending', 'count' => count($pending), 'message' => count($pending) . ' subtarea(s) de la spec sin marcar como hechas.'];
+        }
+        $errors = count(array_filter($issues, fn($i) => $i['severity'] === 'error'));
+        return ['ok' => $errors === 0, 'errors' => $errors, 'issues' => $issues, 'spec_version' => (int)($spec['version'] ?? 1), 'spec_hash' => $spec['hash'] ?? null];
+    }
+
+    /** Hash de la spec vigente (lo guarda approve_plan para detectar deriva posterior). */
+    public function currentSpecHash(PDO $pdo, string $id): ?string
+    {
+        $s = $pdo->prepare("SELECT spec_json FROM tasks WHERE id = ?");
+        $s->execute([$id]);
+        $spec = json_decode((string)($s->fetchColumn() ?: 'null'), true);
+        return is_array($spec) ? ($spec['hash'] ?? null) : null;
+    }
+
+    // ---------------------------------------------------------------- Cola de revisión y flujo de eventos
+
+    /** Historias entregadas pendientes de QA, la más antigua primero. */
+    public function reviewQueue(?string $projectId): array
+    {
+        $pid = (string)($this->resolveProject($projectId)['id'] ?? 'default');
+        [$clause, $params] = $this->projectClause('project_id', $pid);
+        $stmt = $this->db->prepare("SELECT id, title, assigned_to, priority, review_evidence_json, updated_at FROM tasks
+                                    WHERE status = 'revision' AND {$clause} ORDER BY updated_at ASC LIMIT 100");
+        $stmt->execute($params);
+        $queue = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $ev = json_decode((string)($r['review_evidence_json'] ?? 'null'), true) ?: [];
+            if (!empty($ev['qa_approved'])) {
+                continue;
+            }
+            $ts = self::utcTimestamp($r['updated_at']) ?? time();
+            $queue[] = [
+                'id'              => $r['id'],
+                'title'           => $r['title'],
+                'assigned_to'     => $r['assigned_to'],
+                'priority'        => $r['priority'],
+                'summary'         => isset($ev['summary']) ? mb_substr((string)$ev['summary'], 0, 300) : null,
+                'waiting_seconds' => max(0, time() - $ts),
+                'submitted_at'    => self::iso($r['updated_at']),
+            ];
+        }
+        return ['project_id' => $pid, 'count' => count($queue), 'queue' => $queue];
+    }
+
+    /** Eventos del proyecto posteriores a $afterId (para el stream SSE y su respaldo por sondeo). */
+    public function eventsSince(?string $projectId, int $afterId, int $limit = 100): array
+    {
+        $pid = (string)($this->resolveProject($projectId)['id'] ?? 'default');
+        [$clause, $params] = $this->projectClause('t.project_id', $pid);
+        $limit = max(1, min(500, $limit));
+        $stmt = $this->db->prepare("SELECT e.id, e.task_id, e.role_key, e.client, e.event_type, e.payload_json, e.created_at, t.status, t.title
+                                    FROM task_events e JOIN tasks t ON t.id = e.task_id
+                                    WHERE e.id > ? AND {$clause} ORDER BY e.id ASC LIMIT {$limit}");
+        $stmt->execute(array_merge([$afterId], $params));
+        $out = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $out[] = [
+                'id'         => (int)$r['id'],
+                'task_id'    => $r['task_id'],
+                'task_title' => $r['title'],
+                'status'     => $r['status'],
+                'role_key'   => $r['role_key'],
+                'client'     => $r['client'],
+                'type'       => $r['event_type'],
+                'payload'    => json_decode((string)($r['payload_json'] ?? 'null'), true),
+                'created_at' => self::iso($r['created_at']),
+            ];
+        }
+        return $out;
+    }
+
+    /** Último id de evento (punto de partida de un cliente nuevo del stream). */
+    public function lastEventId(): int
+    {
+        return (int)$this->db->query("SELECT COALESCE(MAX(id), 0) FROM task_events")->fetchColumn();
+    }
+
+    // ---------------------------------------------------------------- Trazas OpenTelemetry GenAI
+
+    /**
+     * Registra spans (llamadas a herramientas MCP de un agente). Formato inspirado en OTel GenAI:
+     * trace_id 32 hex, span_id 16 hex, tiempos en nanosegundos Unix y atributos gen_ai.*.
+     */
+    public function recordSpans(array $spans, ?string $roleKey, ?string $agentId): array
+    {
+        if (!$spans || count($spans) > 200) {
+            return ['success' => false, 'error' => 'Envía entre 1 y 200 spans', 'code' => 422];
+        }
+        $rows = [];
+        foreach ($spans as $i => $sp) {
+            if (!is_array($sp)) {
+                return ['success' => false, 'error' => "span[{$i}] no es un objeto", 'code' => 422];
+            }
+            $trace = strtolower((string)($sp['trace_id'] ?? ''));
+            $span = strtolower((string)($sp['span_id'] ?? ''));
+            $parent = isset($sp['parent_span_id']) && $sp['parent_span_id'] !== '' ? strtolower((string)$sp['parent_span_id']) : null;
+            $name = trim((string)($sp['name'] ?? ''));
+            $start = (string)($sp['start_ns'] ?? '');
+            $end = (string)($sp['end_ns'] ?? '');
+            $status = (string)($sp['status'] ?? 'ok');
+            if (!preg_match('/^[0-9a-f]{32}$/', $trace) || !preg_match('/^[0-9a-f]{16}$/', $span)
+                || ($parent !== null && !preg_match('/^[0-9a-f]{16}$/', $parent))) {
+                return ['success' => false, 'error' => "span[{$i}]: trace_id (32 hex) y span_id/parent_span_id (16 hex) son obligatorios", 'code' => 422];
+            }
+            if ($name === '' || mb_strlen($name) > 120 || !preg_match('/^\d{1,20}$/', $start) || !preg_match('/^\d{1,20}$/', $end) || strcmp(str_pad($end, 20, '0', STR_PAD_LEFT), str_pad($start, 20, '0', STR_PAD_LEFT)) < 0) {
+                return ['success' => false, 'error' => "span[{$i}]: name (1-120) y start_ns <= end_ns (enteros en ns) son obligatorios", 'code' => 422];
+            }
+            if (!in_array($status, ['ok', 'error'], true)) {
+                return ['success' => false, 'error' => "span[{$i}]: status debe ser ok o error", 'code' => 422];
+            }
+            $attrs = [];
+            foreach ((array)($sp['attributes'] ?? []) as $k => $v) {
+                if (!is_string($k) || !preg_match('/^[a-z][a-z0-9_.]{0,63}$/', $k) || count($attrs) >= 32) {
+                    continue;
+                }
+                $attrs[$k] = is_scalar($v) ? (is_string($v) ? mb_substr($v, 0, 500) : $v) : null;
+            }
+            $taskId = isset($sp['task_id']) && trim((string)$sp['task_id']) !== '' ? trim((string)$sp['task_id']) : null;
+            $rows[] = [$taskId, $trace, $span, $parent, $name, $roleKey, $agentId, $status, $start, $end, json_encode($attrs, JSON_UNESCAPED_UNICODE)];
+        }
+        return Database::transaction(function (PDO $pdo) use ($rows) {
+            $ins = $pdo->prepare("INSERT INTO agent_spans (task_id, trace_id, span_id, parent_span_id, name, role_key, agent_id, status, start_ns, end_ns, attributes_json) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+            foreach ($rows as $r) {
+                $ins->execute($r);
+            }
+            // Retención: como máximo 5000 spans por historia (las trazas no deben crecer sin límite).
+            foreach (array_unique(array_filter(array_column($rows, 0))) as $tid) {
+                $pdo->prepare("DELETE FROM agent_spans WHERE task_id = ? AND id NOT IN (SELECT id FROM agent_spans WHERE task_id = ? ORDER BY id DESC LIMIT 5000)")->execute([$tid, $tid]);
+            }
+            return ['success' => true, 'recorded' => count($rows)];
+        });
+    }
+
+    /**
+     * Traza de una historia en formato OTLP/JSON (resourceSpans → scopeSpans → spans) más un resumen:
+     * herramientas usadas, errores, duración total y coste/tokens reportados para la historia.
+     */
+    public function getTrace(string $taskId): array
+    {
+        $stmt = $this->db->prepare("SELECT trace_id, span_id, parent_span_id, name, role_key, agent_id, status, start_ns, end_ns, attributes_json
+                                    FROM agent_spans WHERE task_id = ? ORDER BY id ASC LIMIT 2000");
+        $stmt->execute([$taskId]);
+        $spans = [];
+        $byTool = [];
+        $errors = 0;
+        $minStart = null;
+        $maxEnd = null;
+        foreach ($stmt->fetchAll() as $r) {
+            $attrs = json_decode((string)($r['attributes_json'] ?? '{}'), true) ?: [];
+            $attrs['gen_ai.agent.name'] = $r['role_key'];
+            if ($r['agent_id']) {
+                $attrs['gen_ai.agent.id'] = $r['agent_id'];
+            }
+            $otAttrs = [];
+            foreach ($attrs as $k => $v) {
+                $otAttrs[] = ['key' => $k, 'value' => is_int($v) ? ['intValue' => (string)$v] : (is_float($v) ? ['doubleValue' => $v] : (is_bool($v) ? ['boolValue' => $v] : ['stringValue' => (string)$v]))];
+            }
+            $durMs = (int)round(((float)$r['end_ns'] - (float)$r['start_ns']) / 1e6);
+            $tool = (string)($attrs['gen_ai.tool.name'] ?? $r['name']);
+            $byTool[$tool] = $byTool[$tool] ?? ['calls' => 0, 'errors' => 0, 'total_ms' => 0];
+            $byTool[$tool]['calls']++;
+            $byTool[$tool]['total_ms'] += $durMs;
+            if ($r['status'] === 'error') {
+                $errors++;
+                $byTool[$tool]['errors']++;
+            }
+            $minStart = $minStart === null || (float)$r['start_ns'] < (float)$minStart ? $r['start_ns'] : $minStart;
+            $maxEnd = $maxEnd === null || (float)$r['end_ns'] > (float)$maxEnd ? $r['end_ns'] : $maxEnd;
+            $spans[] = array_filter([
+                'traceId'           => $r['trace_id'],
+                'spanId'            => $r['span_id'],
+                'parentSpanId'      => $r['parent_span_id'],
+                'name'              => $r['name'],
+                'kind'              => 1,
+                'startTimeUnixNano' => $r['start_ns'],
+                'endTimeUnixNano'   => $r['end_ns'],
+                'attributes'        => $otAttrs,
+                'status'            => ['code' => $r['status'] === 'error' ? 2 : 1],
+            ], fn($v) => $v !== null);
+        }
+        $u = $this->db->prepare("SELECT COALESCE(SUM(input_tokens),0) AS i, COALESCE(SUM(output_tokens),0) AS o, COALESCE(SUM(estimated_cost_usd),0) AS c FROM ai_token_usage WHERE task_id = ?");
+        $u->execute([$taskId]);
+        $usage = $u->fetch() ?: ['i' => 0, 'o' => 0, 'c' => 0];
+        arsort($byTool);
+        return [
+            'task_id' => $taskId,
+            'summary' => [
+                'spans'         => count($spans),
+                'errors'        => $errors,
+                'wall_ms'       => $minStart === null ? 0 : (int)round(((float)$maxEnd - (float)$minStart) / 1e6),
+                'tools'         => $byTool,
+                'input_tokens'  => (int)$usage['i'],
+                'output_tokens' => (int)$usage['o'],
+                'cost_usd'      => round((float)$usage['c'], 6),
+            ],
+            'otlp' => ['resourceSpans' => [[
+                'resource'   => ['attributes' => [
+                    ['key' => 'service.name', 'value' => ['stringValue' => 'agileforge-mcp']],
+                    ['key' => 'agileforge.task_id', 'value' => ['stringValue' => $taskId]],
+                ]],
+                'scopeSpans' => [['scope' => ['name' => 'agileforge.mcp', 'version' => '3.1'], 'spans' => $spans]],
+            ]]],
+        ];
+    }
+
+    // ---------------------------------------------------------------- Exportación AGENTS.md / Agent Skills / A2A
+
+    /**
+     * Exporta el equipo del proyecto a formatos abiertos:
+     *  - AGENTS.md (instrucciones comunes para cualquier agente de código);
+     *  - .agents/skills/<rol>/SKILL.md (un Agent Skill por rol, frontmatter name/description);
+     *  - .well-known/agents/<rol>.json (Agent Card A2A por rol).
+     * Devuelve los archivos como texto; escribirlos en disco es decisión del cliente.
+     */
+    public function exportAgents(?string $projectId, string $baseUrl): array
+    {
+        $project = $this->resolveProject($projectId);
+        $registry = \AgileForge\Services\RoleRegistry::forProject($project ?: null);
+        $stmt = $this->db->query("SELECT id, name, alias, description, specialty, ai_provider, ai_model, assigned_skills_json FROM roles ORDER BY id");
+        $roles = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $def = $registry->get((string)$r['id']);
+            $skills = json_decode((string)($r['assigned_skills_json'] ?? '[]'), true) ?: [];
+            $roles[] = [
+                'id'           => (string)$r['id'],
+                'name'         => (string)($r['name'] ?: $r['id']),
+                'alias'        => (string)($r['alias'] ?? ''),
+                'description'  => trim((string)($def['description'] ?? $r['description'] ?? '')),
+                'specialty'    => trim((string)($r['specialty'] ?? '')),
+                'model'        => (string)($def['model'] ?? $r['ai_model'] ?? ''),
+                'capabilities' => $registry->capabilities((string)$r['id']),
+                'skills'       => array_values(array_unique(array_map('strval', array_merge($skills, (array)($def['skills'] ?? []))))),
+                'body'         => trim((string)($def['body'] ?? '')),
+            ];
+        }
+        $pname = (string)($project['name'] ?? 'Proyecto');
+        $files = [];
+
+        $md = "# AGENTS.md — {$pname}\n\n"
+            . "> Generado por AgileForge (" . gmdate('Y-m-d') . "). Fuente de verdad: el tablero; regenera este archivo tras cambiar el equipo.\n\n"
+            . "## Cómo trabajar en este repositorio\n\n"
+            . "1. Toma trabajo del tablero AgileForge (MCP `agileforge`): `claim_next_task` o `claim_task`; no edites sin historia tomada.\n"
+            . "2. Antes de tocar archivos, resérvalos con `reserve_files`; el hook `guard-leases` bloquea commits sobre archivos reservados por otro agente.\n"
+            . "3. Si la historia tiene spec, cúmplela; si cambias el diseño, actualízala con `set_task_spec` (se detecta deriva frente a las ADR).\n"
+            . "4. Respeta el presupuesto de coste de la historia: al 80 % recibirás aviso, al 100 % no podrás tomar más trabajo.\n"
+            . "5. Entrega con `submit_for_review` y evidencia de la DoD; QA dictamina con `review_task`.\n\n"
+            . "## Equipo\n\n| Rol | Nombre | Especialidad | Capacidades |\n|---|---|---|---|\n";
+        foreach ($roles as $r) {
+            $md .= '| `' . $r['id'] . '` | ' . self::mdCell($r['name']) . ' | ' . self::mdCell($r['specialty'] ?: $r['description']) . ' | ' . self::mdCell(implode(', ', $r['capabilities'])) . " |\n";
+        }
+        $files[] = ['path' => 'AGENTS.md', 'content' => $md];
+
+        foreach ($roles as $r) {
+            $slug = str_replace('_', '-', $r['id']);
+            $desc = $r['description'] !== '' ? $r['description'] : ($r['specialty'] !== '' ? $r['specialty'] : "Rol {$r['name']} del equipo AgileForge.");
+            $desc = mb_substr(preg_replace('/\s+/', ' ', $desc), 0, 1000);
+            $skill = "---\nname: {$slug}\ndescription: " . json_encode($desc, JSON_UNESCAPED_UNICODE) . "\n---\n\n"
+                . "# {$r['name']}\n\n"
+                . ($r['specialty'] !== '' ? "**Especialidad:** {$r['specialty']}\n\n" : '')
+                . "**Capacidades en el tablero:** " . implode(', ', $r['capabilities']) . "\n\n"
+                . ($r['skills'] ? "**Skills relacionadas:** " . implode(', ', $r['skills']) . "\n\n" : '')
+                . ($r['body'] !== '' ? $r['body'] . "\n" : "Trabaja según el flujo de AGENTS.md.\n");
+            $files[] = ['path' => ".agents/skills/{$slug}/SKILL.md", 'content' => $skill];
+
+            $card = [
+                'protocolVersion'    => '0.3.0',
+                'name'               => $r['name'],
+                'description'        => $desc,
+                'url'                => rtrim($baseUrl, '/') . '/api/index.php?res=tasks&agent=' . rawurlencode($r['id']),
+                'preferredTransport' => 'JSONRPC',
+                'version'            => '3.1.0',
+                'provider'           => ['organization' => 'AgileForge', 'url' => rtrim($baseUrl, '/')],
+                'capabilities'       => ['streaming' => true, 'pushNotifications' => false, 'stateTransitionHistory' => true],
+                'defaultInputModes'  => ['text/plain', 'application/json'],
+                'defaultOutputModes' => ['text/plain', 'application/json'],
+                'securitySchemes'    => ['bearer' => ['type' => 'http', 'scheme' => 'bearer']],
+                'security'           => [['bearer' => []]],
+                'skills'             => array_map(fn($c) => [
+                    'id'          => $r['id'] . '.' . $c,
+                    'name'        => $c,
+                    'description' => "Capacidad {$c} del rol {$r['name']} en el tablero AgileForge.",
+                    'tags'        => ['agileforge', $r['id']],
+                ], $r['capabilities']),
+            ];
+            $files[] = ['path' => ".well-known/agents/{$slug}.json", 'content' => json_encode($card, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n"];
+        }
+        return ['project_id' => $project['id'] ?? 'default', 'roles' => count($roles), 'files' => $files];
+    }
+
+    private static function mdCell(string $s): string
+    {
+        return str_replace(['|', "\n", "\r"], ['\\|', ' ', ''], mb_substr($s, 0, 200));
+    }
+
+    /**
+     * Disparadores de columna: al entrar en Revisión se pide QA (evento qa_review_requested, visible en la cola
+     * y en el stream); al entrar en Completada se desbloquean las historias que dependían de ésta.
+     * Llamar dentro de la transacción que cambió el estado. Devuelve los ids desbloqueados.
+     */
+    public function fireColumnTriggers(PDO $pdo, string $id, string $status, ?string $roleKey, string $client): array
+    {
+        if ($status === 'revision') {
+            $this->insertEvent($pdo, $id, 'system', $client, 'qa_review_requested', ['by' => $roleKey]);
+            return [];
+        }
+        if ($status === 'completada') {
+            return $this->unblockDependents($pdo, $id, $client);
+        }
+        return [];
+    }
+
+    /**
+     * Aprobación de QA: si la historia tiene un PR enlazado (link_git), lo marca listo para salir de borrador.
+     * El cliente (promote_pr / gh pr ready) lo ejecuta en el repositorio; aquí queda la decisión registrada.
+     */
+    public function markPrReady(PDO $pdo, string $id, string $reviewer): bool
+    {
+        $st = $pdo->prepare("SELECT git_meta_json FROM tasks WHERE id = ?");
+        $st->execute([$id]);
+        $meta = json_decode((string)($st->fetchColumn() ?: 'null'), true);
+        $st->closeCursor();
+        if (!is_array($meta) || empty($meta['pr_url'])) {
+            return false;
+        }
+        $meta['pr_ready'] = true;
+        $meta['pr_draft'] = false;
+        $meta['pr_ready_by'] = $reviewer;
+        $meta['pr_ready_at'] = gmdate('Y-m-d\TH:i:s\Z');
+        $pdo->prepare("UPDATE tasks SET git_meta_json = ? WHERE id = ?")
+            ->execute([json_encode($meta, JSON_UNESCAPED_UNICODE), $id]);
+        $this->insertEvent($pdo, $id, $reviewer, 'mcp', 'pr_ready', ['pr_url' => $meta['pr_url']]);
+        return true;
+    }
+
+    private function insertEvent(PDO $pdo, string $taskId, ?string $roleKey, string $client, string $type, array $payload): void
+    {
+        $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, ?, ?)")
+            ->execute([$taskId, $roleKey, $client, $type, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+    }
+}

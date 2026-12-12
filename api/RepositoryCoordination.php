@@ -363,7 +363,9 @@ trait RepositoryCoordination
     {
         $p = str_replace('\\', '/', trim($path));
         $p = preg_replace('#/+#', '/', $p) ?? $p;
-        return ltrim($p, './');
+        // Solo se quita el prefijo "./" o "/": ltrim con "./" borraba también el punto de ".github" o ".env"
+        $p = preg_replace('#^(?:\./)+#', '', $p) ?? $p;
+        return ltrim($p, '/');
     }
 
     /** Lista reservas activas de archivos (limpia primero las expiradas). */
@@ -589,6 +591,8 @@ trait RepositoryCoordination
                 return ['success' => false, 'error' => 'Este agente envió el plan: otro agente debe revisarlo.', 'code' => 403];
             }
             $plan['status'] = $decision === 'approve' ? 'approved' : 'changes_requested';
+            // Ancla la spec aprobada: si después cambia, spec_drift lo marca como deriva
+            $plan['spec_hash'] = $decision === 'approve' ? $this->currentSpecHash($pdo, $id) : ($plan['spec_hash'] ?? null);
             $plan['reviewed_by'] = $reviewerRole;
             $plan['reviewed_at'] = gmdate('Y-m-d\TH:i:s\Z');
             $plan['review_notes'] = $notes !== '' ? $notes : null;

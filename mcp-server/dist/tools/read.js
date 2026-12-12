@@ -23,6 +23,22 @@ export function registerReadTools(server, c) {
         }, () => run(() => c.get('sprint/status')));
     }
     if (has('tasks')) {
+        server.registerTool('get_task_trace', {
+            description: 'Traza del agente en una historia: resumen (spans, errores, herramientas, tokens, coste) y export OTLP JSON para Jaeger/Langfuse/Phoenix.',
+            inputSchema: {
+                task_id: z.string().max(200),
+                summary_only: z.boolean().default(true).describe('false = incluir los spans OTLP completos (más tokens)'),
+            },
+            annotations: READ_ONLY,
+        }, async (a) => run(async () => {
+            const r = await c.get(`tasks/${encodeURIComponent(a.task_id)}/trace`);
+            return a.summary_only ? { success: r?.success, task_id: r?.task_id, summary: r?.summary } : r;
+        }, ['success']));
+        server.registerTool('get_review_queue', {
+            description: 'Cola de revisión de QA: historias en Review ordenadas por antigüedad, con su estado de DoD, evidencia y PR.',
+            inputSchema: { project: z.string().max(200).optional() },
+            annotations: READ_ONLY,
+        }, (a) => run(() => c.get('review-queue', { project: a.project }), ['success']));
         server.registerTool('list_tasks', {
             description: 'Lista historias del tablero (forma compacta por defecto). Filtros opcionales.',
             inputSchema: {
@@ -85,6 +101,17 @@ export function registerReadTools(server, c) {
             inputSchema: { role_id: z.string().max(20000).describe('Ej. project_manager, backend_architect') },
             annotations: READ_ONLY,
         }, (a) => run(() => c.get(`roles/${encodeURIComponent(a.role_id)}/brief`)));
+        server.registerTool('export_agents', {
+            description: 'Exporta el equipo como AGENTS.md, Agent Skills (.agents/skills/*/SKILL.md) y Agent Cards A2A (.well-known/agents/*.json). Devuelve los archivos; escribirlos es decisión del agente.',
+            inputSchema: {
+                project: z.string().max(200).optional(),
+                paths_only: z.boolean().default(false).describe('true = solo las rutas, sin contenido'),
+            },
+            annotations: READ_ONLY,
+        }, async (a) => run(async () => {
+            const r = await c.get('export/agents', { project: a.project });
+            return a.paths_only ? { ...r, files: (r?.files ?? []).map((f) => f.path) } : r;
+        }, ['success']));
     }
     if (has('memory')) {
         server.registerTool('list_memories', {

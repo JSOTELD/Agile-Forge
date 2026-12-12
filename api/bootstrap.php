@@ -486,11 +486,12 @@ class Bootstrap
         $n = count($segments);
         $a = $segments[0] ?? '';
         $ok = match (true) {
-            $n === 1 => in_array($a, ['overview', 'events', 'meetings', 'decisions', 'tasks', 'memories', 'search', 'leases', 'standards'], true),
+            $n === 1 => in_array($a, ['overview', 'events', 'meetings', 'decisions', 'tasks', 'memories', 'search', 'leases', 'standards', 'review-queue', 'stream'], true),
             $n === 2 => ($a === 'meetings' || $a === 'tasks' || $a === 'memories' || $a === 'standards') && $segments[1] !== ''
                 || ($a === 'sprint' && $segments[1] === 'status')
                 || ($a === 'graph' && $segments[1] === 'health'),
-            $n === 3 => $a === 'roles' && $segments[1] !== '' && $segments[2] === 'brief',
+            $n === 3 => $a === 'roles' && $segments[1] !== '' && $segments[2] === 'brief'
+                || ($a === 'tasks' && $segments[1] !== '' && $segments[2] === 'trace'),
             default => false,
         };
         if (!$ok) {

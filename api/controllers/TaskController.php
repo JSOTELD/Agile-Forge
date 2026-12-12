@@ -20,10 +20,12 @@ use PDO;
 require_once dirname(__DIR__) . '/services/BoardService.php';
 require_once dirname(__DIR__) . '/services/TaskReviewService.php';
 require_once __DIR__ . '/TaskCoordinationEndpoints.php';
+require_once __DIR__ . '/TaskInnovationEndpoints.php';
 
 class TaskController
 {
     use TaskCoordinationEndpoints;
+    use TaskInnovationEndpoints;
 
     private Repository $repo;
     private BoardService $board;
@@ -226,7 +228,12 @@ class TaskController
             $this->repo->toggleMemory($memId, false);
         }
 
-        Bootstrap::jsonResponse(['success' => true, 'id' => $id, 'status' => $status]);
+        $out = ['success' => true, 'id' => $id, 'status' => $status];
+        if (!empty($res['unblocked'])) {
+            // Historias que dependían de esta y ya no tienen dependencias pendientes
+            $out['unblocked'] = $res['unblocked'];
+        }
+        Bootstrap::jsonResponse($out);
     }
 
     public function claim(string $id, string $roleKey, string $client = 'mcp'): void
@@ -271,7 +278,8 @@ class TaskController
 
         $res = $this->repo->claimTask($id, $roleKey, $client, Bootstrap::agentId());
         if (!$res['success']) {
-            Bootstrap::jsonResponse(['error' => $res['error']], $res['code'] ?? 400);
+            $extra = array_intersect_key($res, array_flip(['reason', 'budget', 'blockers']));
+            Bootstrap::jsonResponse(['error' => $res['error']] + $extra, $res['code'] ?? 400);
         }
 
         Bootstrap::jsonResponse($res);
@@ -426,6 +434,7 @@ class TaskController
             $pdo->prepare("DELETE FROM file_leases WHERE task_id = ?")->execute([$id]);
 
             $this->repo->recordEvent($id, $roleKey, 'submitted_for_review', $evidence, 'mcp');
+            $this->repo->fireColumnTriggers($pdo, $id, 'revision', $roleKey, $client);
             $this->repo->addComment($id, $roleKey, $roleKey, '📤', "Entregado a Revisión (Sello {$evidence['provenance']['watermark']}): {$summary}");
             return ['ok' => true];
         });
@@ -436,7 +445,14 @@ class TaskController
         if (!empty($evidence['usage']) && is_array($evidence['usage'])) {
             $this->repo->recordExternalUsage($evidence['usage'] + ['task_id' => $id, 'role_key' => $roleKey, 'context_source' => 'mcp_submit']);
         }
-        Bootstrap::jsonResponse(['success' => true, 'task_id' => $id, 'status' => 'revision', 'git_verification' => $evidence['git_verification'] ?? null]);
+        Bootstrap::jsonResponse([
+            'success'          => true,
+            'task_id'          => $id,
+            'status'           => 'revision',
+            'git_verification' => $evidence['git_verification'] ?? null,
+            'qa_requested'     => true,
+            'spec_drift'       => $this->repo->specDrift($id),
+        ]);
     }
 
     /** Revisión de una historia: ver TaskReviewService::review (ADR-004, RFC-002). */

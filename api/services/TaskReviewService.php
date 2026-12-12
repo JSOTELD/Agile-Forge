@@ -232,6 +232,7 @@ class TaskReviewService
                         'qa_approved'             => true,
                     ];
                     $this->repo->recordEvent($id, $reviewerRole, 'qa_approved', $payload, 'mcp');
+                    $this->repo->markPrReady($pdo, $id, $reviewerRole);
 
                     $comment = "✅ Aprobada por {$reviewerRole} ({$elapsedSeconds}s). Falta firma humana en el panel web.";
                     $this->repo->addComment($id, $reviewerRole, $reviewerRole, '🔍', $comment);
@@ -249,6 +250,8 @@ class TaskReviewService
                         'review_duration_seconds' => $elapsedSeconds,
                     ];
                     $this->repo->recordEvent($id, $reviewerRole, 'task_reviewed', $payload, 'mcp');
+                    $this->repo->markPrReady($pdo, $id, $reviewerRole);
+                    $this->repo->fireColumnTriggers($pdo, $id, 'completada', $reviewerRole, 'mcp');
 
                     $comment = "✅ Tarea aprobada por {$reviewerRole} ({$elapsedSeconds}s). Cumplimiento DoD verificado.";
                     $this->repo->addComment($id, $reviewerRole, $reviewerRole, '🔍', $comment);
