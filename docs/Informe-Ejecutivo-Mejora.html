@@ -74,7 +74,7 @@ footer{padding:32px 0 48px;font-size:14px;color:var(--soft)}
 
 <div class="band" id="resultado">
   <div class="wrap grid">
-    <div><div class="num">−100%</div><small>Fallos de coordinación: 181 de 1.216 oportunidades antes, 0 de 550 después</small></div>
+    <div><div class="num">−100%</div><small>Fallos de coordinación: 181 de 1.216 oportunidades antes, 0 de 551 después</small></div>
     <div><div class="num">57% → 0%</div><small>Índice de fallos de coordinación (IFC, media de los 7 escenarios)</small></div>
     <div><div class="num">−52%</div><small>Latencia mediana por petición: 48 ms → 23 ms</small></div>
   </div>
@@ -82,7 +82,7 @@ footer{padding:32px 0 48px;font-size:14px;color:var(--soft)}
 
 <section class="wrap" style="border-top:0">
   <div class="kpis" id="kpis"></div>
-  <p style="margin-top:16px">La meta era una mejora del 50% sobre el estado inicial. Se superó: el fallo ponderado bajó un 100% y la latencia mediana un 52%. El detalle por escenario, con su número de oportunidades antes y después, está justo debajo. Decisión recomendada: <b>integrar la rama</b> y abrir una segunda fase para la identidad de los agentes (ver <a href="#pendiente">qué sigue fallando</a>).</p>
+  <p style="margin-top:16px">La meta era una mejora del 50% sobre el estado inicial. Se superó: el fallo ponderado bajó un 100% y la latencia mediana un 52%. El detalle por escenario, con su número de oportunidades antes y después, está justo debajo. Decisión recomendada: <b>integrar la rama</b>. Los 14 hallazgos abiertos del tribunal, incluida la identidad de los agentes, quedaron cerrados en <code>dcb51fc</code> (ver <a href="#pendiente">hallazgos cerrados</a>).</p>
 </section>
 
 <section class="wrap" id="escenarios">
@@ -100,10 +100,10 @@ footer{padding:32px 0 48px;font-size:14px;color:var(--soft)}
       <div class="bars" id="lat"></div>
     </div>
     <div>
-      <h2>14 pruebas nuevas, ninguna roja</h2>
-      <p>Suite completa (<code>npm test</code>) con base temporal, PHP 8.2. 222 pruebas, 221 pasan y 1 se omite a propósito. CI en GitHub (PHP 8.0, 8.2 y 8.3) en verde.</p>
+      <h2>19 pruebas nuevas, ninguna roja</h2>
+      <p>Suite completa (<code>npm test</code>) con base temporal, PHP 8.2. 227 pruebas, 226 pasan y 1 se omite a propósito. CI en GitHub (PHP 8.0, 8.2 y 8.3) en verde.</p>
       <div class="bars" id="tests"></div>
-      <p style="margin-top:16px;font-size:14px;color:var(--soft)">34 archivos tocados: +1.175 líneas, −159.</p>
+      <p style="margin-top:16px;font-size:14px;color:var(--soft)">39 archivos tocados: +1.926 líneas, −175.</p>
     </div>
   </div>
 </section>
@@ -129,10 +129,10 @@ footer{padding:32px 0 48px;font-size:14px;color:var(--soft)}
 </section>
 
 <section class="wrap" id="pendiente">
-  <h2>Qué sigue fallando</h2>
-  <p>Ninguno de estos puntos rompe el banco, pero un agente malicioso o un error de configuración puede aprovecharlos. Todos requieren el token compartido de la API.</p>
+  <h2>Hallazgos del tribunal: todos cerrados</h2>
+  <p>Tras el informe quedaban 14 hallazgos abiertos (agrupados aquí en 9 filas). Se cerraron todos en <code>dcb51fc</code>, cada uno con su prueba automatizada. Hoy no queda ningún hallazgo abierto ni prueba roja.</p>
   <table class="stack">
-    <thead><tr><th>Severidad</th><th>Hallazgo</th><th>Impacto</th><th>Siguiente paso</th></tr></thead>
+    <thead><tr><th>Severidad</th><th>Hallazgo</th><th>Cómo quedó</th></tr></thead>
     <tbody id="open"></tbody>
   </table>
 </section>
@@ -177,7 +177,7 @@ const kpis=[
   ['181 → 0','fallos de coordinación en el banco','−100%'],
   ['14,9% → 0%','fallo ponderado','meta 50% superada'],
   ['48 → 23 ms','latencia p50','−52%'],
-  ['208 → 222','pruebas automatizadas','+14, 0 fallos'],
+  ['208 → 227','pruebas automatizadas','+19, 0 fallos'],
   ['3 / 3','jueces que ven mejora','notas: 6,5 → 7,7 de media']
 ];
 document.getElementById('kpis').innerHTML=kpis.map(k=>`<div class="kpi"><div class="num">${esc(k[0])}</div><div class="lbl">${esc(k[1])}</div><div class="d">${esc(k[2])}</div></div>`).join('');
@@ -201,7 +201,7 @@ const bars=(el,rows,max,unit)=>document.getElementById(el).innerHTML=rows.map(([
   <div class="bar b0" style="width:${78*a/max}%"><span>${a} ${unit}</span></div>
   <div class="bar b1" style="width:${78*b/max}%"><span>${b} ${unit}</span></div></div></div>`).join('');
 bars('lat',[['p50 (mediana)',48,23],['p95',114,114],['Máximo',157,129]],157,'ms');
-bars('tests',[['Pruebas en la suite',208,222]],222,'');
+bars('tests',[['Pruebas en la suite',208,227]],227,'');
 
 const judges=[
   ['Juez 1 · Corrección y concurrencia',[6.5,7,7]],
@@ -225,22 +225,23 @@ const commits=[
   ['18e383e','Heartbeat sin tomar lock, liberación solo del dueño, huérfanas vuelven a la cola','Hallazgos de la ronda 1 del tribunal'],
   ['593c5c0','update_task exige lock vivo dentro de la transacción; el plan no se autoaprueba; el 409 no revela al dueño; el refresco no interrumpe modales ni chat','Hallazgos de la ronda 2 del tribunal'],
   ['944fd34','Bundle MCP de la vista regenerado con el nuevo prompt','Los directores aprenden a usar claim_next_task'],
-  ['67d1cb3','Una historia en revisión no se toma ni se revierte aunque el lock venza; heartbeat no adopta locks ajenos vencidos; ningún 409 revela al dueño','Hallazgos de la ronda 3 (uno de severidad alta)']
+  ['67d1cb3','Una historia en revisión no se toma ni se revierte aunque el lock venza; heartbeat no adopta locks ajenos vencidos; ningún 409 revela al dueño','Hallazgos de la ronda 3 (uno de severidad alta)'],
+  ['dcb51fc','agent_id autenticado con clave por agente; plan, reservas y entrega exigen el lock vigente propio; plan obligatorio antes de revisión; lock ajeno oculto a otros agentes','Los 14 hallazgos que quedaban abiertos tras el informe']
 ];
 document.getElementById('commits').innerHTML=commits.map(c=>`<tr><td><code>${esc(c[0])}</code></td><td>${esc(c[1])}</td><td>${esc(c[2])}</td></tr>`).join('');
 
 const open=[
-  ['Alta','El agent_id es declarado, no autenticado','Con el token compartido, un agente puede hacerse pasar por otro','Token por agente o firma del agent_id'],
-  ['Media','Un holder vacío actúa como comodín','Un claim por REST sin agent_id lo puede retomar cualquiera del rol','Exigir agent_id en todo claim no web'],
-  ['Media','La puerta del plan es informativa','submit_for_review no exige plan aprobado','Hacerla obligatoria por proyecto'],
-  ['Media','El agent_id del dueño se ve en las lecturas (GET, overview)','Combinado con la fila anterior, facilita suplantar al dueño de un lock','Decidir: ocultarlo a clientes no web o autenticar al agente'],
-  ['Media','Reasignar o cambiar prioridad sin lock','Un agente puede mover assigned_to o subir a crítica una historia ajena libre','Exigir lock o rol de dirección'],
-  ['Media','Reinicio del MCP sin AGILEFORGE_AGENT_ID','El director pierde su lock hasta 30 min (el 409 ya lo explica)','Documentado; persistir el id generado'],
-  ['Baja','reserve_files y submit_plan sobre historias sin lock','Se reservan archivos de una historia que nadie tomó','Exigir lock vivo'],
-  ['Baja','submit_for_review no mira si el lock venció','El dueño puede entregar con el lock vencido hace horas','Tratarlo como en update_task'],
-  ['Baja','Dependencias solo dentro del proyecto','No se bloquean historias que dependen de otro proyecto','Fuera de alcance de esta fase']
+  ['Alta','El agent_id era declarado, no autenticado','Cada agente firma con su clave (X-AgileForge-Agent-Key). Sin clave: 401; clave ajena: 403. El MCP la genera y la guarda en ~/.agileforge/agents'],
+  ['Media','Un holder vacío actuaba como comodín','claim y claim_next_task sin agent_id responden 422; un lock sin agente o vencido ya no se hereda'],
+  ['Media','La puerta del plan era informativa','submit_for_review con plan sin aprobar responde 409; el revisor debe ser otro agente identificado'],
+  ['Media','El agent_id del dueño se veía en las lecturas','Otros agentes ven "otro-agente"; el panel web y el propio dueño ven el id real'],
+  ['Media','Reasignar o cambiar prioridad sin lock','Toda edición de una historia en curso exige el lock vigente del propio agente'],
+  ['Media','Reinicio del MCP sin AGILEFORGE_AGENT_ID','El id y la clave se persisten por espacio de trabajo: el director reiniciado conserva su lock'],
+  ['Baja','reserve_files y submit_plan sobre historias sin lock','Ambos exigen el lock vigente del agente: 409 si no lo tiene'],
+  ['Baja','submit_for_review no miraba si el lock venció','Exige lock vivo; update_task_status usa un UPDATE condicional sin carrera'],
+  ['Baja','Dependencias inexistentes o de otro proyecto','depends_on rechaza ids que no existen o de otro proyecto (422). Panel: "min" traducido y refresco con prueba']
 ];
-document.getElementById('open').innerHTML=open.map(o=>`<tr><td class="${o[0]==='Alta'?'no':''}">${esc(o[0])}</td><td>${esc(o[1])}</td><td>${esc(o[2])}</td><td>${esc(o[3])}</td></tr>`).join('');
+document.getElementById('open').innerHTML=open.map(o=>`<tr><td>${esc(o[0])}</td><td>${esc(o[1])}</td><td>${esc(o[2])}</td></tr>`).join('');
 }
 </script>
 </body>
