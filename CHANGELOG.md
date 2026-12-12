@@ -10,6 +10,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Español
+
+#### Añadido
+- **Equipo de videojuegos:** 12 roles nuevos en el pack `videojuegos` (diseño, liderazgo técnico, gameplay, gráficos, IA, red, niveles, narrativa, arte técnico, audio, UI y pruebas), cada uno con su agente invocable en el plugin.
+- **Producción de historias e imagen:** 12 roles nuevos en el pack `historias` (producción, guion, mundo, personajes, diálogos, edición, diseño de imágenes, concept art, storyboard, animación, voces y localización), con sus agentes. Forman el equipo `historias` y se suman al estudio de videojuegos.
+- **Equipos de trabajo predefinidos:** catálogo `plugin/agileforge/teams.json` (`software`, `esencial`, `videojuegos`, `videojuegos_indie`, `historias`) y selector por proyecto en Opciones → Equipo de trabajo. Los roles con historias en el proyecto siguen visibles.
+- **API `update_team`** (solo panel web) y `bin/roles.php --pack=videojuegos|historias`.
+
+### English
+
+#### Added
+- **Video game team:** 12 new roles in the `videojuegos` pack (design, tech lead, gameplay, graphics, AI, network, levels, narrative, technical art, audio, UI and testing), each with a callable plugin agent.
+- **Story and image production:** 12 new roles in the `historias` pack (production, script, world, characters, dialogue, editing, image design, concept art, storyboard, motion, voice and localization), with their agents. They form the `historias` team and join the game studio.
+- **Ready-made work teams:** `plugin/agileforge/teams.json` catalog (`software`, `esencial`, `videojuegos`, `videojuegos_indie`, `historias`) and a per-project selector in Settings → Work team. Roles with stories in the project stay visible.
+- **`update_team` API** (web panel only) and `bin/roles.php --pack=videojuegos|historias`.
+
 ---
 
 ## [3.0.1] - 2026-11-29

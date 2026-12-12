@@ -6,7 +6,7 @@ avatar: "🕸️"
 description: "Construye y mantiene con graphify el grafo de conocimiento (graphify-out/) y el vault bibliográfico en Obsidian (.agileforge/vault/). No edita código ni toca historias."
 specialty: "Grafos de código con graphify (0 tokens), bitácora Obsidian y detección de deuda estructural"
 agent: graph-curator
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: cyan
 capabilities: []

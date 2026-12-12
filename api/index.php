@@ -166,6 +166,9 @@ if ($res === 'tasks') {
         }
     } elseif ($taskId === 'next' && $subAction === null && $method === 'GET') {
         $taskCtrl->next($_GET);
+    } elseif ($taskId === 'next' && $subAction === 'claim' && $method === 'POST') {
+        $input = Bootstrap::requireJsonBody();
+        $taskCtrl->claimNext($input, (string)($input['client'] ?? 'mcp'));
     } elseif ($taskId === 'batch' && $subAction === null && $method === 'POST') {
         $taskCtrl->batchCreate(Bootstrap::requireJsonBody());
     } else {
@@ -201,7 +204,7 @@ if ($res === 'tasks') {
                 $taskCtrl->reserveLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
             } elseif ($method === 'DELETE') {
                 $raw = file_get_contents('php://input');
-                $input = $raw ? (json_decode($raw, true) ?: []) : [];
+                $input = Bootstrap::sanitizeClient($raw ? (json_decode($raw, true) ?: []) : []);
                 $taskCtrl->releaseLeases($taskId, $input, (string)($input['client'] ?? 'mcp'));
             }
         } elseif ($subAction === 'status' && $method === 'POST') {
@@ -343,6 +346,7 @@ Bootstrap::jsonResponse([
         'GET  /api/tasks[?compact=1]',
         'GET  /api/tasks/{id}',
         'POST /api/tasks/{id}/claim',
+        'POST /api/tasks/next/claim',
         'POST /api/tasks/{id}/status',
         'POST /api/tasks/{id}/submit-review',
         'POST /api/tasks/{id}/review',

@@ -12,7 +12,7 @@ export function registerPrompts(server: McpServer, mode: Mode): void {
     title: 'Planificar Sprint',
     description: 'Analiza el estado del sprint, backlog, dependencias y memorias antes de priorizar o dividir historias.',
     argsSchema: {
-      project: z.string().optional().describe('ID de proyecto (por defecto el activo)'),
+      project: z.string().max(20000).optional().describe('ID de proyecto (por defecto el activo)'),
     },
   }, ({ project }) => userPrompt([
     `Prepara un diagnóstico de planificación de sprint${project ? ` para el proyecto ${project}` : ''}:`,
@@ -25,7 +25,7 @@ export function registerPrompts(server: McpServer, mode: Mode): void {
     title: 'Triaje de Bug',
     description: 'Busca antecedentes en memorias, ADRs e historias antes de diagnosticar y registrar un bug.',
     argsSchema: {
-      symptom: z.string().describe('Síntoma o error observado'),
+      symptom: z.string().max(20000).describe('Síntoma o error observado'),
     },
   }, ({ symptom }) => userPrompt([
     `Realiza triaje del siguiente problema: "${symptom}".`,
@@ -40,15 +40,15 @@ export function registerPrompts(server: McpServer, mode: Mode): void {
     title: 'Tomar Siguiente Historia',
     description: 'Obtiene la siguiente historia desbloqueada para un rol, consulta contexto relevante y reserva archivos.',
     argsSchema: {
-      role_key: z.string().describe('Rol ejecutor, ej. backend_architect, frontend_master'),
-      branch: z.string().optional().describe('Rama o worktree git opcional'),
+      role_key: z.string().max(20000).describe('Rol ejecutor, ej. backend_architect, frontend_master'),
+      branch: z.string().max(20000).optional().describe('Rama o worktree git opcional'),
     },
   }, ({ role_key, branch }) => userPrompt([
     `Actúa como el rol \`${role_key}\` en AgileForge:`,
-    `1. Llama a \`get_next_task\` con \`role: "${role_key}"\` para obtener la siguiente historia en backlog sin dependencias bloqueantes.`,
+    `1. Llama a \`claim_next_task\` con \`role_key: "${role_key}"\`: elige y bloquea en una sola operación la siguiente historia sin dependencias bloqueantes (con varios directores a la vez, \`get_next_task\` + \`claim_task\` puede chocar).`,
     '2. Si hay historia disponible, llama a `get_task` para leer criterios, DoD y cualquier `handoff` previo.',
     '3. Consulta `search_board` con términos clave de la historia para recuperar memorias y ADRs relevantes.',
-    '4. Toma la historia con `claim_task` y reserva los archivos que vas a editar con `reserve_files`' + (branch ? ` (usando branch: "${branch}")` : '') + '.',
+    '4. Si te asignaron una historia concreta, tómala con `claim_task`. Reserva los archivos que vas a editar con `reserve_files`' + (branch ? ` (usando branch: "${branch}")` : '') + '.',
     '5. Durante tareas largas renueva con `heartbeat_task`; al terminar entrega con `submit_for_review` adjuntando `files_changed` y `tests_run`.',
   ].join('\n')));
 
@@ -56,7 +56,7 @@ export function registerPrompts(server: McpServer, mode: Mode): void {
     title: 'Revisión Independiente QA',
     description: 'Ejecuta una auditoría independiente de una historia en revisión y emite dictamen con review_task.',
     argsSchema: {
-      task_id: z.string().describe('ID de la historia en revisión, ej. US-101'),
+      task_id: z.string().max(20000).describe('ID de la historia en revisión, ej. US-101'),
     },
   }, ({ task_id }) => userPrompt([
     `Realiza una revisión independiente de QA para la historia \`${task_id}\`:`,
@@ -70,9 +70,9 @@ export function registerPrompts(server: McpServer, mode: Mode): void {
     title: 'Traspaso Estructurado (Handoff)',
     description: 'Empaqueta el estado actual de una historia en un contrato estructurado sin pérdida de contexto.',
     argsSchema: {
-      task_id: z.string().describe('ID de la historia, ej. US-101'),
-      from_role: z.string().describe('Rol que entrega'),
-      to_role: z.string().optional().describe('Rol destino opcional'),
+      task_id: z.string().max(20000).describe('ID de la historia, ej. US-101'),
+      from_role: z.string().max(20000).describe('Rol que entrega'),
+      to_role: z.string().max(20000).optional().describe('Rol destino opcional'),
     },
   }, ({ task_id, from_role, to_role }) => userPrompt([
     `Prepara un traspaso estructurado para \`${task_id}\` desde \`${from_role}\`${to_role ? ` hacia \`${to_role}\`` : ''}:`,

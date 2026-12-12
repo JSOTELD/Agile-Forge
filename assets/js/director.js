@@ -27,7 +27,7 @@ export function richText(text) {
 export function actionChips(actions) {
     if (!Array.isArray(actions) || !actions.length) return '';
     return `<div class="flex flex-wrap gap-1.5 mt-2">${actions.map(a => `
-        <span class="text-[10px] px-2 py-0.5 rounded-lg border ${a.ok ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200' : 'bg-rose-950/40 border-rose-500/30 text-rose-200'}" title="${escapeHtml(a.tool)}">
+        <span class="text-[12px] px-2 py-0.5 rounded-lg border ${a.ok ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200' : 'bg-rose-950/40 border-rose-500/30 text-rose-200'}" title="${escapeHtml(a.tool)}">
             ${TOOL_ICONS[a.tool] || '⚙️'} ${escapeHtml(a.summary)}
         </span>`).join('')}</div>`;
 }
@@ -57,14 +57,14 @@ export function renderDirectorPanel() {
         badge.title = e.ready
             ? (e.source === 'role' ? 'Motor asignado al Director' : e.source === 'local' ? 'Usa la IA local (el motor asignado no tiene clave)' : 'Usa el motor global') + (e.reason ? ` — ${e.reason}` : '')
             : (plugin ? t('plugin_engine_hint') : (e.reason || 'Configura una clave de API en Motor IA o activa la IA local'));
-        badge.className = `text-[10px] font-mono px-2 py-0.5 rounded-full border cursor-pointer ${e.ready ? 'bg-slate-950 border-amber-500/40 text-amber-200' : (plugin ? 'bg-slate-900 border-slate-600 text-slate-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-200')}`;
+        badge.className = `text-[12px] font-mono px-2 py-0.5 rounded-full border cursor-pointer ${e.ready ? 'bg-slate-950 border-amber-500/40 text-amber-200' : (plugin ? 'bg-slate-900 border-slate-600 text-slate-300' : 'bg-rose-950/40 border-rose-500/40 text-rose-200')}`;
     }
     let note = document.getElementById('director-plugin-note');
     if (isPluginMode()) {
         if (!note) {
             note = document.createElement('p');
             note.id = 'director-plugin-note';
-            note.className = 'text-[11px] text-sky-200';
+            note.className = 'text-[12px] text-sky-200';
             const form = document.getElementById('director-form');
             if (form && form.parentNode) form.parentNode.insertBefore(note, form);
         }
@@ -103,10 +103,10 @@ export function renderDirectorPanel() {
     const asked = [...msgs.slice(0, idx)].reverse().find(m => m.sender_role === 'user' && m.meta?.target === 'director');
     out.classList.remove('hidden');
     out.innerHTML = `
-        ${asked ? `<p class="text-[11px] text-slate-400 mb-1.5"><span class="text-slate-500">Tú:</span> ${escapeHtml(asked.text.slice(0, 300))}</p>` : ''}
+        ${asked ? `<p class="text-[12px] text-slate-400 mb-1.5"><span class="text-slate-500">Tú:</span> ${escapeHtml(asked.text.slice(0, 300))}</p>` : ''}
         <div class="text-xs text-slate-200 leading-relaxed">${richText(last.text)}</div>
         ${actionChips(last.meta?.actions)}
-        <p class="text-[10px] text-slate-500 font-mono mt-2">${escapeHtml(last.timestamp || '')}${last.ai_model ? ' · ' + escapeHtml(last.ai_model) : ''}${(last.meta?.cost_usd !== undefined && last.meta?.cost_usd !== null) ? ' · $' + Number(last.meta.cost_usd).toFixed(4) : ''}</p>`;
+        <p class="text-[12px] text-slate-500 font-mono mt-2">${escapeHtml(last.timestamp || '')}${last.ai_model ? ' · ' + escapeHtml(last.ai_model) : ''}${(last.meta?.cost_usd !== undefined && last.meta?.cost_usd !== null) ? ' · $' + Number(last.meta.cost_usd).toFixed(4) : ''}</p>`;
 }
 
 export async function sendDirectorInstruction(e) {
@@ -140,9 +140,9 @@ export async function sendDirectorInstruction(e) {
         const s = Math.round((Date.now() - started) / 1000);
         out.classList.remove('hidden');
         out.innerHTML = `
-            <p class="text-[11px] text-slate-400 mb-1.5"><span class="text-slate-500">Tú:</span> ${escapeHtml(text.slice(0, 300))}</p>
+            <p class="text-[12px] text-slate-400 mb-1.5"><span class="text-slate-500">Tú:</span> ${escapeHtml(text.slice(0, 300))}</p>
             <p class="text-xs text-amber-200 animate-pulse">👑 El Director está analizando el tablero y decidiendo… ${s}s</p>
-            <p class="text-[10px] text-slate-500 mt-1">${local ? 'Con IA local puede tardar 1–3 minutos.' : 'Puede tardar hasta un minuto si consulta a otros agentes.'}</p>`;
+            <p class="text-[12px] text-slate-500 mt-1">${local ? 'Con IA local puede tardar 1–3 minutos.' : 'Puede tardar hasta un minuto si consulta a otros agentes.'}</p>`;
     };
     tick();
     const timer = setInterval(tick, 1000);

@@ -1,7 +1,7 @@
 ---
 name: frontend
 description: "Frontend & UI/UX Specialist. Úsalo para vistas, componentes, estilos, interacción, responsive y accesibilidad de la interfaz."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: cyan
 tools:
@@ -26,6 +26,7 @@ skills:
   - hallmark
   - ui-polish
   - design-system
+  - taste-skill
   - accessibility-wcag
   - responsive-design
   - lean-compact

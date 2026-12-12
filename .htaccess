@@ -7,6 +7,8 @@ Options -Indexes
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
     RewriteRule ^data/ - [F,L]
     RewriteRule ^bin/ - [F,L]
+    # AUD-B-07: carpetas internas nunca se sirven por HTTP
+    RewriteRule ^(\.git|\.claude|\.agileforge|\.hallmark|scratch|graphify-out|mcp-server|config|tests|docs/skills-audit)(/|$) - [F,L]
 </IfModule>
 
 <IfModule mod_setenvif.c>

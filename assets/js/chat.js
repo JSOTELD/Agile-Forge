@@ -33,14 +33,14 @@ export function renderChat() {
         const isError = !isUser && (meta.error || String(m.text || '').startsWith('⚠️'));
         const target = isUser && meta.target ? (appData.roles || []).find(r => r.id === meta.target) : null;
         const consulted = !isUser && meta.consulted_by
-            ? `<div class="text-[10px] text-amber-300/90 mb-1">👑 Consulta del Director: ${escapeHtml(String(meta.question || '').slice(0, 220))}</div>` : '';
+            ? `<div class="text-[12px] text-amber-300/90 mb-1">👑 Consulta del Director: ${escapeHtml(String(meta.question || '').slice(0, 220))}</div>` : '';
         const aiModelTag = (!isUser && m.ai_model)
-            ? `<span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-900 border border-purple-500/30 text-purple-300" title="Respuesta generada o gestionada por este modelo">🤖 ${escapeHtml(m.ai_model)}</span>`
+            ? `<span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-slate-900 border border-purple-500/30 text-purple-300" title="Respuesta generada o gestionada por este modelo">🤖 ${escapeHtml(m.ai_model)}</span>`
             : '';
 
         return `
             <div class="flex flex-col ${isUser ? 'items-end' : 'items-start'} space-y-1">
-                <div class="flex items-center gap-1.5 text-[10px] text-slate-400">
+                <div class="flex items-center gap-1.5 text-[12px] text-slate-400">
                     <span>${escapeHtml(m.avatar || (isUser ? '👤' : '🤖'))}</span>
                     <span class="font-bold ${isUser ? 'text-indigo-400' : 'text-slate-300'}">${escapeHtml(m.sender_name)}</span>
                     ${target ? `<span class="text-slate-500">→ ${escapeHtml(roleLabel(target))}</span>` : ''}

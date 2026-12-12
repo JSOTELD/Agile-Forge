@@ -1,5 +1,6 @@
 // Utilidades compartidas por las pruebas de contrato. Las variables AF_TEST_* las define tests/run.mjs.
 import http from 'node:http';
+import { createHmac } from 'node:crypto';
 
 export const BASE = process.env.AF_TEST_BASE;
 export const TOKEN = process.env.AF_TEST_TOKEN;
@@ -10,10 +11,29 @@ if (!BASE || !TOKEN) {
   throw new Error('Ejecuta las pruebas con: node tests/run.mjs');
 }
 
-/** Petición a la API. Devuelve { status, json, text }. token: null = sin cabecera de autenticación. */
-export async function api(method, route, body, token = TOKEN) {
+/** Cabecera que solo envía el panel web (AUD-B-03): HMAC del token principal. */
+export const WEB_PROOF = createHmac('sha256', TOKEN).update('agileforge-web-client-v1').digest('hex');
+
+/** Petición a la API. Devuelve { status, json, text }. token: null = sin cabecera de autenticación.
+ *  Si el body declara client "web", se adjunta la prueba del panel (como hace assets/js/state.js);
+ *  opts.noWebProof = true simula a un agente que declara "web" sin serlo. */
+/** Clave de prueba de un agent_id (estable por id: el servidor la registra en el primer uso). */
+export const agentKey = (agentId) => createHmac('sha256', `${TOKEN}`).update(`agent:${agentId}`).digest('hex');
+
+/** Agente por defecto de las peticiones no web que no declaran agent_id (como hace el MCP). */
+export const DEFAULT_AGENT = 'contrato-default';
+
+/** opts.noAgent = true no adjunta identidad; opts.agentKey fija una clave distinta (suplantación);
+ *  opts.as = agent_id con el que firmar también una lectura (GET sin cuerpo). */
+export async function api(method, route, body, token = TOKEN, opts = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (token === TOKEN && body && body.client === 'web' && !opts.noWebProof) headers['X-AgileForge-Web-Proof'] = WEB_PROOF;
+  if (opts.as || (body && body.client !== 'web' && !opts.noAgent)) {
+    const id = opts.as ?? (typeof body.agent_id === 'string' ? body.agent_id : DEFAULT_AGENT);
+    headers['X-AgileForge-Agent'] = id;
+    headers['X-AgileForge-Agent-Key'] = opts.agentKey ?? agentKey(id);
+  }
   const res = await fetch(`${BASE}/api/${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await res.text();
   let json = null;

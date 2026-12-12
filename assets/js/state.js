@@ -108,6 +108,28 @@ export async function apiFetch(endpoint, options = {}) {
         options.headers['Authorization'] = `Bearer ${metaToken}`;
         options.headers['X-AgileForge-Token'] = metaToken;
     }
+    // AUD-B-03: prueba de que la petición sale del panel (habilita client: "web")
+    const webProof = document.querySelector('meta[name="agileforge-web-proof"]')?.content;
+    if (webProof) {
+        options.headers['X-AgileForge-Web-Proof'] = webProof;
+    }
     return fetch(endpoint, options);
 }
 
+
+// AUD-F-03: evita el doble envío. Mientras una acción con la misma clave está en curso, los clics extra se ignoran
+// y el botón que la disparó queda deshabilitado con aria-busy.
+const inFlightActions = new Set();
+export async function runOnce(key, fn) {
+    if (inFlightActions.has(key)) return undefined;
+    inFlightActions.add(key);
+    const active = document.activeElement;
+    const btn = active instanceof HTMLButtonElement ? active : null;
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+    try {
+        return await fn();
+    } finally {
+        inFlightActions.delete(key);
+        if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+    }
+}

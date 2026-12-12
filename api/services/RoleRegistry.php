@@ -44,7 +44,7 @@ final class RoleRegistry
     public const RISKY_TOOLS = ['Bash', 'Edit', 'Write', 'NotebookEdit'];
     public const NATIVE_TOOLS = ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Agent', 'TodoWrite'];
 
-    public const PACKS = ['core', 'software'];
+    public const PACKS = ['core', 'software', 'videojuegos', 'historias'];
     public const ID_PATTERN = '/^[a-z][a-z0-9_]{1,47}$/';
 
     /** @var array<string, self> */
@@ -121,10 +121,7 @@ final class RoleRegistry
     {
         $ws = $project === null ? '' : self::workspacePath($project);
         if (!isset(self::$cache[$ws])) {
-            $sources = [
-                ['dir' => self::corePackDir(), 'source' => 'core'],
-                ['dir' => self::packDir('software'), 'source' => 'software'],
-            ];
+            $sources = array_map(static fn($pack) => ['dir' => self::packDir($pack), 'source' => $pack], self::PACKS);
             if ($ws !== '') {
                 $local = rtrim($ws, '/\\') . '/.agileforge/roles';
                 if (realpath($local) !== realpath(self::corePackDir())) {
@@ -209,7 +206,7 @@ final class RoleRegistry
     /** @return array{0: array, 1: string} frontmatter y cuerpo */
     public static function parseFile(string $path): array
     {
-        $raw = @file_get_contents($path);
+        $raw = is_file($path) && is_readable($path) ? file_get_contents($path) : false;
         if ($raw === false) {
             throw new \RuntimeException('No se pudo leer el archivo.');
         }
@@ -402,6 +399,8 @@ final class RoleRegistry
             try {
                 $ids = array_merge($ids, $pdo->query("SELECT id FROM skills WHERE is_custom = 1")->fetchAll(\PDO::FETCH_COLUMN) ?: []);
             } catch (\Throwable $e) {
+                // Sin tabla skills (base aún sin migrar): el catálogo se queda con las skills del plugin.
+                error_log('AgileForge skillCatalog: ' . $e->getMessage());
             }
         }
         return array_values(array_unique($ids));

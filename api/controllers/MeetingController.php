@@ -392,7 +392,9 @@ class MeetingController
         if ($participants && !in_array($roleId, $participants, true)) {
             Bootstrap::fail("El rol '{$roleId}' no participa en la reunión {$meetingId}.", 422);
         }
-        @set_time_limit(400);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(400);
+        }
         $turn = $this->generateTurn($meeting, $role);
 
         if ($stream) {
@@ -400,13 +402,15 @@ class MeetingController
             header('Cache-Control: no-cache, no-transform');
             header('X-Accel-Buffering: no');
             header('Connection: keep-alive');
-            while (@ob_end_flush());
-            @ob_implicit_flush(1);
+            while (ob_get_level() > 0) {
+                ob_end_flush();
+            }
+            ob_implicit_flush(1);
 
             $send = static function (string $event, array $data): void {
                 echo "event: {$event}\n";
                 echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE) . "\n\n";
-                @flush();
+                flush();
             };
 
             $send('start', ['role_id' => $roleId, 'name' => $role['name']]);
@@ -426,7 +430,9 @@ class MeetingController
     public function conclude(string $meetingId): void
     {
         $meeting = $this->loadMeeting($meetingId);
-        @set_time_limit(400);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(400);
+        }
         $result = $this->synthesize($meeting);
         $this->showMeeting($meetingId, ['synthesis' => $result]);
     }
@@ -436,7 +442,9 @@ class MeetingController
     {
         [$type, $topic, $participants] = $this->meetingParams($input);
         $this->requireSomeEngine($participants);
-        @set_time_limit(1200);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(1200);
+        }
         $meeting = $this->createMeeting($type, $topic, $participants);
         foreach ($participants as $role) {
             $this->generateTurn($meeting, $role);
@@ -592,7 +600,7 @@ class MeetingController
             $resolution = 'Sin resolución: configura una clave de API en Motor IA o activa la IA local y vuelve a convocarla.';
         } else {
             // Los acuerdos solo se asignan a roles que pueden tomar historias
-            $roles = $this->board->registry()->allWith('can_claim_tasks', $this->board->roleIds()) ?: [$this->board->defaultAssignee()];
+            $roles = $this->board->registry()->allWith('can_claim_tasks', $this->board->teamRoleIds()) ?: [$this->board->defaultAssignee()];
             $discussion = "TEMA: {$meeting['topic']}\n\n";
             foreach ($valid as $t) {
                 $discussion .= "— {$t['name']} ({$t['role_id']}): " . mb_substr((string)$t['statement'], 0, 1500) . "\n\n";
@@ -695,7 +703,13 @@ class MeetingController
         $projectId = !empty($meeting['project_id']) ? $meeting['project_id'] : $this->board->activeProjectId();
 
         $fallbackRole = $this->board->defaultAssignee();
-        Database::transaction(function (PDO $pdo) use ($meeting, $projectId, $actionItems, &$createdTasks, &$reassignedRoles, $fallbackRole) {
+        $already = Database::transaction(function (PDO $pdo) use ($meeting, $projectId, $actionItems, &$createdTasks, &$reassignedRoles, $fallbackRole) {
+            // Marcar primero y con condición: dos conversiones concurrentes no duplican historias
+            $mark = $pdo->prepare("UPDATE meetings SET converted = 1 WHERE id = ? AND COALESCE(converted, 0) = 0");
+            $mark->execute([$meeting['id']]);
+            if ($mark->rowCount() === 0) {
+                return true;
+            }
             foreach ($actionItems as $idx => $item) {
                 $rawRole = trim((string)($item['assigned_to'] ?? ''));
                 $matched = $this->board->matchRoleId($rawRole);
@@ -735,8 +749,11 @@ class MeetingController
                     'reassigned'  => $wasReassigned,
                 ];
             }
-            $pdo->prepare("UPDATE meetings SET converted = 1 WHERE id = ?")->execute([$meeting['id']]);
+            return false;
         });
+        if ($already) {
+            Bootstrap::jsonResponse(['success' => false, 'error' => 'Los acuerdos de esta reunión ya se convirtieron en historias.'], 409);
+        }
 
         $message = count($createdTasks) . " historias creadas en el Backlog a partir de los acuerdos";
         if (!empty($reassignedRoles)) {
@@ -793,6 +810,7 @@ class MeetingController
         try {
             $cleanDir = Bootstrap::validateWorkspacePath($targetDir);
             Bootstrap::assertNotEngineCriticalDir($cleanDir);
+            Bootstrap::assertInsideAllowedRoots($cleanDir, $this->repo->projectRoots());
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 422);
         }

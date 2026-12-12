@@ -50,7 +50,7 @@ export function showToast(title, message, type = 'info', duration = 3500) {
         <span class="text-base font-bold select-none shrink-0">${icon}</span>
         <div class="flex-1 min-w-0">
             <h5 class="text-xs font-bold ${isLight ? 'text-slate-900' : 'text-white'} tracking-wide">${escapeHtml(title)}</h5>
-            <p class="text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-300'} mt-0.5 leading-relaxed">${escapeHtml(message)}</p>
+            <p class="text-[12px] ${isLight ? 'text-slate-600' : 'text-slate-300'} mt-0.5 leading-relaxed">${escapeHtml(message)}</p>
         </div>
         <button onclick="document.getElementById('${toastId}')?.remove()" class="${isLight ? 'text-slate-400 hover:text-slate-800' : 'text-slate-400 hover:text-white'} text-xs select-none">✕</button>
     `;
@@ -466,21 +466,21 @@ export async function refreshGraphHealth() {
             if (indicator) indicator.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
             if (statusBadge) {
                 statusBadge.textContent = '🟢 Al día';
-                statusBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-500/30 text-emerald-300';
+                statusBadge.className = 'text-[12px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/60 border border-emerald-500/30 text-emerald-300';
             }
             if (label) label.textContent = 'Grafo al día';
         } else if (status === 'stale') {
             if (indicator) indicator.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
             if (statusBadge) {
                 statusBadge.textContent = '🟡 Desactualizado';
-                statusBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-950/60 border border-amber-500/30 text-amber-300';
+                statusBadge.className = 'text-[12px] font-mono px-2 py-0.5 rounded-full bg-amber-950/60 border border-amber-500/30 text-amber-300';
             }
             if (label) label.textContent = commitsBehind ? `Grafo: ${commitsBehind} detrás` : 'Grafo desactualizado';
         } else {
             if (indicator) indicator.className = 'w-2 h-2 rounded-full bg-slate-500 shrink-0';
             if (statusBadge) {
                 statusBadge.textContent = '⚪ Sin reporte';
-                statusBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400';
+                statusBadge.className = 'text-[12px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400';
             }
             if (label) label.textContent = 'Sin grafo';
         }
@@ -488,7 +488,7 @@ export async function refreshGraphHealth() {
         if (indicator) indicator.className = 'w-2 h-2 rounded-full bg-slate-500 shrink-0';
         if (statusBadge) {
             statusBadge.textContent = '⚪ Sin reporte';
-            statusBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400';
+            statusBadge.className = 'text-[12px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400';
         }
         if (label) label.textContent = 'Sin grafo';
         if (statNodes) statNodes.textContent = '—';

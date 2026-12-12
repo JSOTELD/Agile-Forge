@@ -8,7 +8,7 @@ import { BASE, TOKEN, VIEW_TOKEN, ROOT, newTask } from './helpers.mjs';
 const CONTROL = path.join(ROOT, 'plugin', 'agileforge', 'server', 'agileforge-mcp.mjs');
 const VISTA = path.join(ROOT, 'plugin', 'agileforge-vista', 'server', 'agileforge-vista-mcp.mjs');
 const READ_TOOLS = ['get_overview', 'get_sprint_status', 'list_tasks', 'get_task', 'get_next_task', 'list_meetings', 'get_meeting', 'list_decisions', 'get_activity', 'get_role_brief', 'list_memories', 'get_memory', 'search_board', 'list_file_leases', 'list_standards', 'get_standard'];
-const WRITE_TOOLS = ['create_task', 'claim_task', 'heartbeat_task', 'submit_plan', 'approve_plan', 'link_git', 'import_prd', 'handoff_task', 'update_task_status', 'add_comment', 'submit_for_review', 'review_task', 'reserve_files', 'release_files', 'start_meeting', 'add_meeting_turn', 'close_meeting', 'record_decision', 'start_sprint', 'report_usage', 'remember', 'forget', 'list_projects', 'switch_project'];
+const WRITE_TOOLS = ['create_task', 'claim_task', 'claim_next_task', 'heartbeat_task', 'submit_plan', 'approve_plan', 'link_git', 'import_prd', 'handoff_task', 'update_task_status', 'add_comment', 'submit_for_review', 'review_task', 'reserve_files', 'release_files', 'start_meeting', 'add_meeting_turn', 'close_meeting', 'record_decision', 'start_sprint', 'report_usage', 'remember', 'forget', 'list_projects', 'switch_project'];
 
 /** Cliente MCP mínimo por stdio (JSON-RPC delimitado por saltos de línea). */
 function connect(bundle, extraEnv) {
@@ -336,7 +336,9 @@ test('MCP P2/P3: Plan Gate, import_prd, link_git, report_usage, structuredConten
     const [t0, t1] = batch.structuredContent.tasks;
     assert.deepEqual(t1.depends_on, [t0.id]);
 
-    // 2. Plan Approval Gate: submit_plan -> approve_plan
+    // 2. Plan Approval Gate: claim_task -> submit_plan -> approve_plan (sin lock vigente no hay plan)
+    const claimed = await mcp.call('claim_task', { task_id: t0.id, role_key: 'backend_architect' });
+    assert.equal(claimed.isError, false, claimed.text);
     const planSub = await mcp.call('submit_plan', {
       task_id: t0.id,
       role_key: 'backend_architect',
@@ -348,12 +350,22 @@ test('MCP P2/P3: Plan Gate, import_prd, link_git, report_usage, structuredConten
     assert.equal(planSub.isError, false, planSub.text);
     assert.equal(planSub.structuredContent.plan.status, 'pending');
 
-    const planApp = await mcp.call('approve_plan', {
-      task_id: t0.id,
-      decision: 'approve',
-      reviewer_role: 'lead_architect',
-      notes: 'Plan limpio y acotado',
-    });
+    // El mismo director (mismo agente MCP) no se revisa su propio plan cambiando de rol
+    const selfApp = await mcp.call('approve_plan', { task_id: t0.id, decision: 'approve', reviewer_role: 'lead_architect' });
+    assert.equal(selfApp.isError, true, 'el autor del plan se lo aprobó a sí mismo');
+    const reviewer = connect(CONTROL, { AGILEFORGE_API_TOKEN: TOKEN, AGILEFORGE_AGENT_ID: 'revisor-contrato' });
+    let planApp;
+    try {
+      await reviewer.init();
+      planApp = await reviewer.call('approve_plan', {
+        task_id: t0.id,
+        decision: 'approve',
+        reviewer_role: 'lead_architect',
+        notes: 'Plan limpio y acotado',
+      });
+    } finally {
+      reviewer.close();
+    }
     assert.equal(planApp.isError, false, planApp.text);
     assert.equal(planApp.structuredContent.plan.status, 'approved');
 
@@ -533,5 +545,24 @@ test('MCP Estándares (ISOs y marcos bajo demanda): list_standards, get_standard
     assert.ok(vList.text.includes('legal-iso27701-iso42001-oss'));
   } finally {
     vista.close();
+  }
+});
+
+test('ask_agent sin motor de IA devuelve la ficha del rol para responder en su nombre', async (t) => {
+  const mcp = connect(CONTROL, { AGILEFORGE_API_TOKEN: TOKEN, AGILEFORGE_ENGINE_TOOLS: 'on' });
+  try {
+    await mcp.init();
+    const r = await mcp.call('ask_agent', { role_id: 'backend_architect', message: '¿Qué índice propones para la tabla de reservas?' });
+    if (!r.isError && !r.text.includes('Ficha del rol')) {
+      t.skip('esta instalación tiene un motor de IA configurado');
+      return;
+    }
+    assert.equal(r.isError, false, r.text.slice(0, 300));
+    assert.match(r.text, /no tiene motor de IA configurado/);
+    assert.ok(r.text.includes('add_meeting_turn'));
+    assert.ok(r.text.includes('¿Qué índice propones para la tabla de reservas?'));
+    assert.ok(r.text.includes('Ficha del rol:'));
+  } finally {
+    mcp.close();
   }
 });

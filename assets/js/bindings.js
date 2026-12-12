@@ -5,10 +5,10 @@
  * jurisdicción, carpeta de trabajo, Motor IA y claves de API.
  */
 
-import { appData, apiFetch, escapeHtml, jsArg, localTime } from './state.js';
+import { appData, apiFetch, escapeHtml, jsArg, localTime, runOnce } from './state.js';
 import { showToast, switchMainTab } from './ui.js';
 import { getLanguage, t as tr } from './i18n.js';
-import { roleLabel, statusLabel, normalizePriority } from './roles.js';
+import { roleLabel, statusLabel, normalizePriority, teamRoles } from './roles.js';
 
 async function post(action, extra = {}) {
     const res = await apiFetch('api/tasks.php', {
@@ -42,15 +42,15 @@ export function populateTaskSkillsSelector(roleId) {
 
     box.innerHTML = all.map(s => `
         <button type="button" data-skill="${escapeHtml(s)}"
-            class="task-skill-chip text-[10px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}">
+            class="task-skill-chip text-[12px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}">
             ⚡ ${escapeHtml(s)}
-        </button>`).join('') || '<span class="text-[11px] text-slate-500">Este agente no tiene skills asignadas.</span>';
+        </button>`).join('') || '<span class="text-[12px] text-slate-500">Este agente no tiene skills asignadas.</span>';
 
     box.querySelectorAll('.task-skill-chip').forEach(btn => {
         btn.addEventListener('click', () => {
             const s = btn.dataset.skill;
             if (selectedTaskSkills.has(s)) selectedTaskSkills.delete(s); else selectedTaskSkills.add(s);
-            btn.className = `task-skill-chip text-[10px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}`;
+            btn.className = `task-skill-chip text-[12px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}`;
         });
     });
 }
@@ -155,7 +155,7 @@ export function openTaskDetail(taskId) {
 
     const roleSel = document.getElementById('detail-task-role');
     if (roleSel) {
-        roleSel.innerHTML = (appData.roles || []).map(r => `<option value="${escapeHtml(r.id)}" ${r.id === t.assigned_to ? 'selected' : ''}>${escapeHtml(r.avatar)} ${escapeHtml(r.name)}</option>`).join('');
+        roleSel.innerHTML = teamRoles(t.assigned_to).map(r => `<option value="${escapeHtml(r.id)}" ${r.id === t.assigned_to ? 'selected' : ''}>${escapeHtml(r.avatar)} ${escapeHtml(r.name)}</option>`).join('');
     }
     const prio = document.getElementById('detail-task-priority');
     if (prio) prio.value = normalizePriority(t.priority);
@@ -168,7 +168,7 @@ export function openTaskDetail(taskId) {
     const desc = document.getElementById('detail-task-desc');
     if (desc) desc.value = t.description || '';
     const skills = document.getElementById('detail-task-skills');
-    if (skills) skills.innerHTML = (t.skills || []).map(s => `<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">⚡ ${escapeHtml(s)}</span>`).join('') || '<span class="text-[11px] text-slate-500">Sin skills</span>';
+    if (skills) skills.innerHTML = (t.skills || []).map(s => `<span class="text-[12px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">⚡ ${escapeHtml(s)}</span>`).join('') || '<span class="text-[12px] text-slate-500">Sin skills</span>';
     renderReviewBlock(t);
     show('task-detail-modal');
 }
@@ -223,7 +223,9 @@ function renderReviewBlock(task) {
 
 export function closeTaskDetail() { hide('task-detail-modal'); detailTaskId = null; }
 
-export async function saveTaskDetail() {
+export function saveTaskDetail(...a) { return runOnce('task-detail', () => saveTaskDetailImpl(...a)); }
+
+async function saveTaskDetailImpl() {
     if (!detailTaskId) return;
     const data = await post('update_task', {
         task_id: detailTaskId,
@@ -365,10 +367,10 @@ function renderRegulations() {
     if (badge) badge.textContent = `${jurisRegs.length} activas`;
     if (!box) return;
     box.innerHTML = jurisRegs.map((r, i) => `
-        <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-200">
+        <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-[12px] text-slate-200">
             <span>⚖️ ${escapeHtml(r)}</span>
             <button type="button" data-i="${i}" class="reg-remove text-slate-500 hover:text-rose-400" title="Quitar">✕</button>
-        </div>`).join('') || '<p class="text-[11px] text-slate-500 px-1">Sin normativas activas.</p>';
+        </div>`).join('') || '<p class="text-[12px] text-slate-500 px-1">Sin normativas activas.</p>';
     box.querySelectorAll('.reg-remove').forEach(b => b.addEventListener('click', () => { jurisRegs.splice(+b.dataset.i, 1); renderRegulations(); }));
 }
 
@@ -448,6 +450,87 @@ export function renderJurisdictionBadge() {
 }
 
 // -------------------------------------------------------------
+// Equipo de trabajo predefinido (por proyecto)
+// -------------------------------------------------------------
+let savingTeam = false;
+const teamText = (team, field) => (getLanguage() === 'en' && team[`${field}_en`]) || team[field] || '';
+
+export function renderTeamBadge() {
+    const { active, catalog = [] } = appData.team || {};
+    const team = catalog.find(x => x.id === active);
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const size = team ? team.roles.length : teamRoles().length;
+    set('team-avatar', team?.avatar || '👥');
+    set('team-name', team ? teamText(team, 'name') : tr('team_all', 'Todos los agentes'));
+    set('team-size', `${size} ${tr('team_agents', 'agentes')}`);
+    set('role-count', `${teamRoles().length} ${tr('team_agents', 'agentes')}`);
+    if (!document.getElementById('team-modal')?.classList.contains('hidden')) renderTeamOptions();
+}
+
+function renderTeamOptions() {
+    const box = document.getElementById('team-options');
+    const save = document.getElementById('team-save-btn');
+    if (!box) return;
+    const { active, catalog = [] } = appData.team || {};
+    if (save) save.disabled = savingTeam || catalog.length === 0;
+    if (catalog.length === 0) {
+        box.innerHTML = `<div role="alert" class="space-y-3 text-xs text-slate-300">
+            <p>${escapeHtml(tr('team_empty'))}</p>
+            <button type="button" id="team-retry-btn" class="team-btn">${escapeHtml(tr('team_retry', 'Reintentar'))}</button>
+        </div>`;
+        document.getElementById('team-retry-btn')?.addEventListener('click', () => window.fetchTeamData?.());
+        return;
+    }
+    // El tablero se refresca solo: no perder la opción que el usuario ya marcó
+    const picked = box.querySelector('input:checked')?.value || active;
+    box.innerHTML = catalog.map(team => `
+        <label class="team-option">
+            <input type="radio" name="team-option" value="${escapeHtml(team.id)}" ${team.id === picked ? 'checked' : ''}>
+            <span class="team-option-icon" aria-hidden="true">${escapeHtml(team.avatar)}</span>
+            <span class="team-option-body">
+                <span class="team-option-head">
+                    <strong>${escapeHtml(teamText(team, 'name'))}</strong>
+                    <span class="hdr-chip">${team.roles.length} ${escapeHtml(tr('team_agents', 'agentes'))}</span>
+                    ${team.id === active ? `<span class="hdr-chip">✓ ${escapeHtml(tr('team_active', 'Activo'))}</span>` : ''}
+                </span>
+                <span class="team-option-desc">${escapeHtml(teamText(team, 'description'))}</span>
+                <span class="team-option-roles">${team.roles.map(id => escapeHtml(roleLabel(id))).join(' · ')}</span>
+            </span>
+        </label>`).join('');
+}
+
+export function openTeamModal() {
+    const box = document.getElementById('team-options');
+    if (box) box.textContent = '';
+    renderTeamOptions();
+    show('team-modal');
+    setTimeout(() => box?.querySelector('input:checked')?.focus(), 30);
+}
+export function closeTeamModal() { hide('team-modal'); }
+
+export async function saveTeam() {
+    const teamId = document.querySelector('#team-options input:checked')?.value;
+    if (!teamId || savingTeam) return;
+    const btn = document.getElementById('team-save-btn');
+    savingTeam = true;
+    if (btn) { btn.disabled = true; btn.textContent = tr('team_saving', 'Guardando…'); }
+    try {
+        const data = await post('update_team', { team_id: teamId, project_id: appData.current_project?.id || '', client: 'web' });
+        if (!data.success) throw new Error(data.error || '');
+        closeTeamModal();
+        if (window.fetchTeamData) await window.fetchTeamData();
+        const team = (appData.team?.catalog || []).find(x => x.id === teamId);
+        showToast(tr('team_saved', 'Equipo actualizado'), team ? `${team.avatar} ${teamText(team, 'name')} · ${team.roles.length} ${tr('team_agents', 'agentes')}` : teamId, 'success');
+    } catch (err) {
+        console.error('Error al cambiar el equipo de trabajo:', err);
+        showToast(tr('team_error', 'No se pudo cambiar el equipo'), err.message || '', 'error');
+    } finally {
+        savingTeam = false;
+        if (btn) { btn.disabled = false; btn.textContent = tr('team_save', 'Usar este equipo'); }
+    }
+}
+
+// -------------------------------------------------------------
 // Motor IA: proveedor/modelo global y claves de API
 // -------------------------------------------------------------
 function providers() { return appData.ai_engine?.available_providers || []; }
@@ -470,7 +553,7 @@ export function handleProviderChange(providerId, selectedModel = null) {
     if (!hintEl && sel.parentNode) {
         hintEl = document.createElement('p');
         hintEl.id = 'ai-model-hint';
-        hintEl.className = 'text-[11px] text-indigo-300/90 mt-1.5 font-mono leading-relaxed';
+        hintEl.className = 'text-[12px] text-indigo-300/90 mt-1.5 font-mono leading-relaxed';
         sel.parentNode.appendChild(hintEl);
     }
     const updateHint = () => {
@@ -507,26 +590,26 @@ export function renderApiKeys() {
     box.innerHTML = list.map(p => `
         <div class="p-2.5 rounded-xl bg-slate-900/70 border ${p.api_key_configured ? 'border-emerald-500/30' : 'border-slate-800'} space-y-1.5">
             <div class="flex items-center justify-between gap-2">
-                <span class="font-bold text-white text-[11px]">${escapeHtml(p.icon || '')} ${escapeHtml(p.name)}</span>
-                <span class="text-[10px] font-mono ${p.api_key_configured ? 'text-emerald-300' : 'text-slate-500'}">${p.api_key_configured ? '✓ ' + escapeHtml(p.key_hint || (en ? 'configured' : 'configurada')) : (en ? 'no key' : 'sin clave')}</span>
+                <span class="font-bold text-white text-[12px]">${escapeHtml(p.icon || '')} ${escapeHtml(p.name)}</span>
+                <span class="text-[12px] font-mono ${p.api_key_configured ? 'text-emerald-300' : 'text-slate-500'}">${p.api_key_configured ? '✓ ' + escapeHtml(p.key_hint || (en ? 'configured' : 'configurada')) : (en ? 'no key' : 'sin clave')}</span>
             </div>
             <div class="flex gap-1.5">
                 <input type="password" id="api-key-input-${escapeHtml(p.id)}" autocomplete="off" spellcheck="false"
                     placeholder="${p.api_key_configured ? (en ? 'Paste a new key to replace it' : 'Pega una clave nueva para reemplazarla') : (en ? 'Paste your key here (' : 'Pega aquí tu clave (') + escapeHtml(p.env_key) + ')'}"
-                    class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-[11px] outline-none focus:border-purple-500">
-                <button type="button" onclick="saveApiKey(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px]">${en ? 'Save' : 'Guardar'}</button>
+                    class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-[12px] outline-none focus:border-purple-500">
+                <button type="button" onclick="saveApiKey(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-[12px]">${en ? 'Save' : 'Guardar'}</button>
                 ${p.api_key_configured ? `
-                    <button type="button" onclick="testApiProvider(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px]">${en ? 'Test' : 'Probar'}</button>
-                    <button type="button" onclick="removeApiKey(${jsArg(p.id)})" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 text-[11px]" title="Quitar clave">✕</button>` : ''}
+                    <button type="button" onclick="testApiProvider(${jsArg(p.id)})" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[12px]">${en ? 'Test' : 'Probar'}</button>
+                    <button type="button" onclick="removeApiKey(${jsArg(p.id)})" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 text-[12px]" title="Quitar clave">✕</button>` : ''}
             </div>
             ${p.id === 'anthropic' ? `
                 <div class="flex gap-1.5 items-center">
                     <input type="text" id="anthropic-workspace-input" value="${escapeHtml(p.workspace_id || '')}" autocomplete="off" spellcheck="false"
                         placeholder="${en ? 'Workspace ID (only if your key is not tied to a workspace): wrkspc_…' : 'ID de workspace (solo si tu clave no está asociada a uno): wrkspc_…'}"
-                        class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[10px] outline-none focus:border-purple-500">
-                    <button type="button" onclick="saveAnthropicWorkspace()" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold">${en ? 'Save' : 'Guardar'}</button>
+                        class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[12px] outline-none focus:border-purple-500">
+                    <button type="button" onclick="saveAnthropicWorkspace()" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[12px] font-bold">${en ? 'Save' : 'Guardar'}</button>
                 </div>` : ''}
-            <p id="api-key-status-${escapeHtml(p.id)}" class="text-[10px] text-slate-400 min-h-[0.75rem]" aria-live="polite"></p>
+            <p id="api-key-status-${escapeHtml(p.id)}" class="text-[12px] text-slate-400 min-h-[0.75rem]" aria-live="polite"></p>
         </div>`).join('');
 }
 
@@ -543,7 +626,9 @@ async function refreshProviders(list) {
     }
 }
 
-export async function saveApiKey(providerId) {
+export function saveApiKey(...a) { return runOnce('api-key:' + a[0], () => saveApiKeyImpl(...a)); }
+
+async function saveApiKeyImpl(providerId) {
     const input = document.getElementById(`api-key-input-${providerId}`);
     const key = input?.value?.trim();
     if (!key) {
@@ -591,7 +676,7 @@ export async function testApiProvider(providerId) {
         status.textContent = data.success
             ? `✅ ${data.result.model} respondió en ${data.result.seconds}s: "${data.result.text}"`
             : `⚠️ ${data.error || 'No respondió'}`;
-        status.className = `text-[10px] min-h-[0.75rem] ${data.success ? 'text-emerald-300' : 'text-amber-300'}`;
+        status.className = `text-[12px] min-h-[0.75rem] ${data.success ? 'text-emerald-300' : 'text-amber-300'}`;
     }
 }
 
@@ -607,5 +692,6 @@ Object.assign(window, {
     openChangeWorkspaceModal, closeChangeWorkspaceModal, saveWorkspaceChange,
     openJurisdictionModal, closeJurisdictionModal, handleCountryPresetChange, autoDetectCountry,
     addCustomRegulation, quickAddRegulation, saveJurisdictionSettings,
+    openTeamModal, closeTeamModal, saveTeam, renderTeamBadge,
     handleProviderChange, openAiEngineModal, renderApiKeys, saveApiKey, saveAnthropicWorkspace, removeApiKey, testApiProvider
 });

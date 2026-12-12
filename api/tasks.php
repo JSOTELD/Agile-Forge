@@ -116,6 +116,10 @@ if ($method === 'POST') {
             $settingCtrl->updateHumanSignoff($input);
             break;
 
+        case 'update_team':
+            $settingCtrl->updateTeam($input);
+            break;
+
         case 'update_jurisdiction':
             $settingCtrl->updateJurisdiction($input);
             break;

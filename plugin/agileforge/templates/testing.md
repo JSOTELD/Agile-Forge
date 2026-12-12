@@ -1,5 +1,5 @@
 ---
-estado: borrador          # borrador | aprobada. El tester solo prueba con "aprobada", y solo David la cambia.
+estado: borrador          # borrador | aprobada. El tester solo prueba con "aprobada", y solo la persona responsable la cambia.
 aprobada_por:             # nombre de quien la aprobó
 fecha:                    # AAAA-MM-DD de la aprobación
 ---

@@ -1,7 +1,7 @@
 ---
 name: chief-architect
 description: "Chief Software Architect. Úsalo para diseño de módulos, límites entre capas, dependencias, refactors estructurales y ADR técnicos; también implementa historias de arquitectura."
-model: gemini-4-argon
+model: inherit
 effort: high
 color: blue
 tools:

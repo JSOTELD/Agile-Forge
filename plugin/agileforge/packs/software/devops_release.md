@@ -6,7 +6,7 @@ avatar: "🚀"
 description: "Pipelines CI/CD, compilación de bundles MCP, sincronización de versiones, portabilidad y salud del entorno."
 specialty: "GitHub Actions, bundles MCP, portabilidad multiplataforma y doctor/setup"
 agent: devops-release
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: blue
 capabilities:
@@ -30,6 +30,7 @@ tools:
   - board__list_memories
   - board__get_memory
 skills:
+  - ci-release-engineering
   - app-portable
   - security-hardening
   - clean-code

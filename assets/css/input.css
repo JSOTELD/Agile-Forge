@@ -1,3 +1,31 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* AUD-F: respeta la preferencia del sistema de reducir movimiento en toda la app */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Objetivos táctiles de 44×44 px (WCAG 2.5.5) en pantallas táctiles; con ratón se conserva la densidad del escritorio */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  a[href],
+  summary,
+  select,
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    margin: 0;
+  }
+}

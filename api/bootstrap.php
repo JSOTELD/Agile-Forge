@@ -26,8 +26,9 @@ class Bootstrap
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store, no-cache, must-revalidate');
         header('X-Content-Type-Options: nosniff');
-        header('X-Frame-Options: SAMEORIGIN');
-        header('X-XSS-Protection: 1; mode=block');
+        header('X-Frame-Options: DENY');
+        // OWASP: X-XSS-Protection está obsoleta y puede introducir fugas; se desactiva explícitamente.
+        header('X-XSS-Protection: 0');
 
         self::loadEnv();
         self::verifyHostAndOrigin();
@@ -45,14 +46,17 @@ class Bootstrap
         }
 
         set_exception_handler(function (\Throwable $e): void {
-            self::log('EXCEPTION ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+            // AUD-B-06: el detalle queda en el log con un id de correlación; al cliente solo llega el id.
+            $ref = bin2hex(random_bytes(4));
+            self::log('EXCEPTION [ref ' . $ref . '] ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
             if (!headers_sent()) {
                 http_response_code(500);
                 header('Content-Type: application/json; charset=utf-8');
             }
             echo json_encode([
                 'success' => false,
-                'error'   => 'Error interno del servidor: ' . $e->getMessage(),
+                'error'   => 'Error interno del servidor. Referencia: ' . $ref . ' (detalle en data/logs/agileforge.log).',
+                'ref'     => $ref,
             ], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         });
 
@@ -78,14 +82,18 @@ class Bootstrap
     public static function log(string $message): void
     {
         $dir = dirname(__DIR__) . '/data/logs';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0750, true);
+        // Si el registro propio falla se usa el error_log de PHP: un fallo de log nunca debe romper la petición
+        if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
+            error_log('AgileForge: no se pudo crear ' . $dir . ' — ' . $message);
+            return;
         }
         $file = $dir . '/agileforge.log';
-        if (is_file($file) && filesize($file) > 2_000_000) {
-            @rename($file, $dir . '/agileforge.old.log');
+        if (is_file($file) && filesize($file) > 2_000_000 && !rename($file, $dir . '/agileforge.old.log')) {
+            error_log('AgileForge: no se pudo rotar ' . $file);
         }
-        @file_put_contents($file, '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL, FILE_APPEND | LOCK_EX);
+        if (file_put_contents($file, '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL, FILE_APPEND | LOCK_EX) === false) {
+            error_log('AgileForge: ' . $message);
+        }
     }
 
     /** Valor de una variable del .env (o del entorno del sistema). */
@@ -131,11 +139,13 @@ class Bootstrap
 
         // Contiene claves de API y tokens: permisos 0600 también al reemplazarlo (en Windows chmod no hace nada)
         $tmp = $envFile . '.tmp';
-        if (self::writePrivateFile($tmp, implode("\n", $out) . "\n") === false || !@rename($tmp, $envFile)) {
-            @unlink($tmp);
+        if (self::writePrivateFile($tmp, implode("\n", $out) . "\n") === false || !rename($tmp, $envFile)) {
+            if (is_file($tmp)) {
+                unlink($tmp);
+            }
             throw new \RuntimeException('No se pudo escribir el archivo .env');
         }
-        @chmod($envFile, 0600);
+        self::restrictPermissions($envFile);
 
         if ($value === null) {
             unset($_ENV[$key]);
@@ -154,8 +164,18 @@ class Bootstrap
         } finally {
             umask($old);
         }
-        @chmod($file, 0600);
+        if ($n !== false) {
+            self::restrictPermissions($file);
+        }
         return $n;
+    }
+
+    /** chmod 0600; en Windows no aplica y no se considera error. */
+    private static function restrictPermissions(string $file): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows' && !chmod($file, 0600)) {
+            error_log('AgileForge: no se pudo aplicar 0600 a ' . basename($file));
+        }
     }
 
     public static function checkRateLimit(int $maxPerMinute = 180): void
@@ -175,17 +195,18 @@ class Bootstrap
 
         // Almacenar conteo en archivo de cache temporal
         $tempDir = sys_get_temp_dir() . '/agileforge_ratelimit';
-        if (!is_dir($tempDir)) {
-            @mkdir($tempDir, 0777, true);
+        if (!is_dir($tempDir) && !mkdir($tempDir, 0700, true) && !is_dir($tempDir)) {
+            error_log('AgileForge: sin carpeta de rate limit en ' . $tempDir . '; la petición sigue sin límite');
+            return;
         }
 
         $hashKey = md5($ip . '_' . self::getToken() . '_' . $minute);
         $file = $tempDir . '/' . $hashKey . '.json';
 
         $currentCount = 1;
-        $fp = @fopen($file, 'c+');
+        $fp = fopen($file, 'c+');
         if ($fp !== false) {
-            if (@flock($fp, LOCK_EX)) {
+            if (flock($fp, LOCK_EX)) {
                 $raw = stream_get_contents($fp);
                 $data = $raw !== false && $raw !== '' ? (json_decode($raw, true) ?: []) : [];
                 $currentCount = (int)($data['count'] ?? 0) + 1;
@@ -193,22 +214,25 @@ class Bootstrap
                 ftruncate($fp, 0);
                 fwrite($fp, (string)json_encode(['count' => $currentCount, 'time' => $now]));
                 fflush($fp);
-                @flock($fp, LOCK_UN);
+                flock($fp, LOCK_UN);
             }
-            @fclose($fp);
+            fclose($fp);
         } else {
             if (file_exists($file)) {
                 $data = json_decode((string)file_get_contents($file), true) ?: [];
                 $currentCount = (int)($data['count'] ?? 0) + 1;
             }
-            @file_put_contents($file, json_encode(['count' => $currentCount, 'time' => $now]), LOCK_EX);
+            if (file_put_contents($file, json_encode(['count' => $currentCount, 'time' => $now]), LOCK_EX) === false) {
+                error_log('AgileForge: no se pudo guardar el contador de rate limit');
+            }
         }
 
         // Limpiar archivos viejos (1 de cada 100 peticiones)
         if (rand(1, 100) === 1) {
             foreach (glob($tempDir . '/*.json') ?: [] as $oldFile) {
-                if (filemtime($oldFile) < ($now - 120)) {
-                    @unlink($oldFile);
+                // Otra petición pudo borrarlo entre glob() y unlink(): se comprueba antes
+                if (is_file($oldFile) && filemtime($oldFile) < ($now - 120)) {
+                    unlink($oldFile);
                 }
             }
         }
@@ -285,8 +309,9 @@ class Bootstrap
     private static function ensureTokens(string $envFile): void
     {
         // El bloqueo va en un archivo aparte: en Windows no se puede reemplazar (rename) un archivo abierto
-        $fh = @fopen(sys_get_temp_dir() . '/agileforge_env_' . md5($envFile) . '.lock', 'c');
+        $fh = fopen(sys_get_temp_dir() . '/agileforge_env_' . md5($envFile) . '.lock', 'c');
         if ($fh === false) {
+            error_log('AgileForge: no se pudo abrir el bloqueo de tokens del .env');
             return;
         }
         try {
@@ -337,6 +362,42 @@ class Bootstrap
         return $main === '' ? '' : hash_hmac('sha256', 'agileforge-view-token', $main);
     }
 
+    /**
+     * AUD-B-02 / AUD-B-11: la petición debe venir de la propia máquina (REMOTE_ADDR loopback) y con un Host local.
+     * El Host solo no basta: un cliente que no es navegador lo falsifica; REMOTE_ADDR no.
+     */
+    public static function isLoopbackRequest(): bool
+    {
+        $host = (string)($_SERVER['HTTP_HOST'] ?? '');
+        $hostOnly = strtolower(trim((string)(parse_url('http://' . $host, PHP_URL_HOST) ?? ''), '[]'));
+        if (!in_array($hostOnly, ['localhost', '127.0.0.1', '::1'], true)) {
+            return false;
+        }
+        $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        return $remote === '' || $remote === '::1' || str_starts_with($remote, '127.') || $remote === '::ffff:127.0.0.1';
+    }
+
+    /**
+     * Protección de las páginas HTML que embeben un token (index.php, vista.php): solo localhost
+     * y sin poder incrustarse en un iframe ajeno (AUD-B-02, AUD-B-04).
+     */
+    public static function guardPage(): void
+    {
+        if (php_sapi_name() === 'cli') {
+            return;
+        }
+        header('X-Frame-Options: DENY');
+        header("Content-Security-Policy: frame-ancestors 'none'");
+        header('X-Content-Type-Options: nosniff');
+        header('Referrer-Policy: no-referrer');
+        if (!self::isLoopbackRequest()) {
+            http_response_code(403);
+            header('Content-Type: text/plain; charset=UTF-8');
+            echo 'Acceso denegado: AgileForge solo atiende peticiones desde esta máquina (localhost).';
+            exit;
+        }
+    }
+
     public static function verifyHostAndOrigin(): void
     {
         // Permitir ejecución directa por CLI
@@ -345,11 +406,8 @@ class Bootstrap
         }
 
         // 1. Validar Host
-        $host = $_SERVER['HTTP_HOST'] ?? '';
-        $hostOnly = explode(':', $host)[0];
         $allowedHosts = ['localhost', '127.0.0.1', '::1'];
-
-        if (!in_array(strtolower($hostOnly), $allowedHosts, true)) {
+        if (!self::isLoopbackRequest()) {
             self::fail('Acceso denegado: Host no autorizado. Solo permitido en localhost.', 403);
         }
 
@@ -357,7 +415,7 @@ class Bootstrap
         $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
         if ($origin !== '') {
             $parsed = parse_url($origin);
-            $originHost = strtolower($parsed['host'] ?? '');
+            $originHost = trim(strtolower($parsed['host'] ?? ''), '[]');
             if (!in_array($originHost, $allowedHosts, true)) {
                 self::fail('Acceso denegado: Origin externo no permitido.', 403);
             }
@@ -457,13 +515,166 @@ class Bootstrap
             self::fail('Content-Type no soportado. Se exige application/json', 415);
         }
 
-        $raw = file_get_contents('php://input');
+        // AUD-B-09: límite de cuerpo (1 MiB) antes de leerlo entero en memoria.
+        $declared = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if ($declared > self::MAX_BODY_BYTES) {
+            self::fail('El cuerpo de la petición supera el máximo permitido (1 MB).', 413);
+        }
+        $raw = file_get_contents('php://input', false, null, 0, self::MAX_BODY_BYTES + 1);
+        if ($raw !== false && strlen($raw) > self::MAX_BODY_BYTES) {
+            self::fail('El cuerpo de la petición supera el máximo permitido (1 MB).', 413);
+        }
         $input = json_decode((string)$raw, true);
 
         if (!is_array($input)) {
             self::fail('Payload JSON malformado o vacío', 400);
         }
 
+        return self::sanitizeClient($input);
+    }
+
+    public const MAX_BODY_BYTES = 1048576;
+
+    /**
+     * Prueba de "cliente web" (AUD-B-03 / AUD-M-01). El privilegio humano (client: "web") ya no se acepta
+     * solo por declararlo en el body: la petición debe traer la cabecera X-AgileForge-Web-Proof, que solo
+     * conoce la página del panel (index.php la incrusta). El servidor MCP no la envía, así que un agente que
+     * declare client "web" se trata como 'api'.
+     */
+    public static function webProof(): string
+    {
+        $main = self::getToken();
+        return $main === '' ? '' : hash_hmac('sha256', 'agileforge-web-client-v1', $main);
+    }
+
+    public static function isWebClient(): bool
+    {
+        $proof = self::webProof();
+        $sent = (string)($_SERVER['HTTP_X_AGILEFORGE_WEB_PROOF'] ?? '');
+        return $proof !== '' && $sent !== '' && hash_equals($proof, $sent);
+    }
+
+    /** Identidad del agente concreto que hace la petición (dos directores del mismo rol son agentes distintos). */
+    private static ?string $agentId = null;
+
+    /** Normaliza un agent_id: 1-120 caracteres [A-Za-z0-9._:@/-]; cualquier otra cosa se descarta. */
+    public static function normalizeAgentId($raw): ?string
+    {
+        if (!is_string($raw)) {
+            return null;
+        }
+        $v = trim($raw);
+        if ($v === '' || strlen($v) > 120 || !preg_match('#^[A-Za-z0-9._:@/-]+$#', $v)) {
+            return null;
+        }
+        return $v;
+    }
+
+    /** Clave del agente que llegó en el cuerpo (agent_key); la cabecera X-AgileForge-Agent-Key tiene prioridad. */
+    private static ?string $agentKey = null;
+
+    /** agent_id cuya clave ya se comprobó en esta petición (la comprobación se hace una sola vez). */
+    private static ?string $verifiedAgent = null;
+
+    /**
+     * agent_id del cuerpo JSON o, si no viene, de la cabecera X-AgileForge-Agent. Null si el cliente no lo declara.
+     * Un agent_id no se cree por declararlo: debe venir con su clave (ver verifyAgentKey). El panel web no la necesita.
+     */
+    public static function agentId(): ?string
+    {
+        $id = self::$agentId ?? self::normalizeAgentId($_SERVER['HTTP_X_AGILEFORGE_AGENT'] ?? null);
+        if ($id === null || self::$verifiedAgent === $id || self::isWebClient()) {
+            return $id;
+        }
+        self::verifyAgentKey($id);
+        self::$verifiedAgent = $id;
+        return $id;
+    }
+
+    /**
+     * Cómo ve un lector el agent_id de otro: el panel web y el propio agente lo ven tal cual; otro agente solo
+     * ve que la historia la tiene "otro agente" (así nadie aprende identidades ajenas leyendo el tablero).
+     */
+    public static function visibleAgent(?string $agent): ?string
+    {
+        $agent = trim((string)$agent);
+        if ($agent === '') {
+            return null;
+        }
+        if (self::isWebClient() || self::agentId() === $agent) {
+            return $agent;
+        }
+        return 'otro-agente';
+    }
+
+    /** Aplica visibleAgent a una historia completa: lock, autor del plan y agent_id de sus eventos. */
+    public static function maskTaskAgents(array $task): array
+    {
+        if (self::isWebClient()) {
+            return $task;
+        }
+        if (array_key_exists('locked_agent', $task)) {
+            $task['locked_agent'] = self::visibleAgent($task['locked_agent']);
+        }
+        if (is_array($task['plan'] ?? null) && isset($task['plan']['submitted_agent'])) {
+            $task['plan']['submitted_agent'] = self::visibleAgent($task['plan']['submitted_agent']);
+        }
+        if (is_array($task['events'] ?? null)) {
+            foreach ($task['events'] as $i => $ev) {
+                $p = json_decode((string)($ev['payload_json'] ?? ''), true);
+                if (is_array($p) && isset($p['agent_id'])) {
+                    $p['agent_id'] = self::visibleAgent((string)$p['agent_id']);
+                    $task['events'][$i]['payload_json'] = json_encode($p, JSON_UNESCAPED_UNICODE);
+                }
+            }
+        }
+        return $task;
+    }
+
+    /**
+     * Autentica el agent_id con su clave (TOFU): el primer uso de un agent_id registra el hash de su clave y,
+     * desde entonces, solo quien tenga esa clave puede actuar como ese agente. Así otro director no puede
+     * declarar el agent_id ajeno para heredar su lock, aprobar su plan o entregar su historia.
+     */
+    private static function verifyAgentKey(string $id): void
+    {
+        $key = trim((string)($_SERVER['HTTP_X_AGILEFORGE_AGENT_KEY'] ?? self::$agentKey ?? ''));
+        if (strlen($key) < 16 || strlen($key) > 200) {
+            self::fail("Falta la clave del agente '{$id}' (cabecera X-AgileForge-Agent-Key o agent_key, 16-200 caracteres). Sin ella el agent_id no se acepta.", 401);
+        }
+        $hash = hash('sha256', $key);
+        $pdo = Database::getPdo();
+        $ins = $pdo->prepare("INSERT OR IGNORE INTO agent_keys (agent_id, key_hash) VALUES (?, ?)");
+        $ins->execute([$id, $hash]);
+        if ($ins->rowCount() > 0) {
+            return;
+        }
+        $sel = $pdo->prepare("SELECT key_hash FROM agent_keys WHERE agent_id = ?");
+        $sel->execute([$id]);
+        $stored = (string)$sel->fetchColumn();
+        $sel->closeCursor();
+        if (!hash_equals($stored, $hash)) {
+            self::fail("El agent_id '{$id}' ya pertenece a otro agente (la clave no coincide). Usa tu propio AGILEFORGE_AGENT_ID.", 403);
+        }
+    }
+
+    /**
+     * Degrada client "web" a "api" si la petición no demuestra venir del panel, recoge el agent_id del cuerpo
+     * y autentica al agente antes de que el controlador abra ninguna transacción.
+     */
+    public static function sanitizeClient(array $input): array
+    {
+        if (array_key_exists('agent_id', $input)) {
+            self::$agentId = self::normalizeAgentId($input['agent_id']);
+        }
+        if (array_key_exists('agent_key', $input)) {
+            self::$agentKey = is_string($input['agent_key']) ? $input['agent_key'] : null;
+            unset($input['agent_key']);
+        }
+        if (isset($input['client']) && strtolower(trim((string)$input['client'])) === 'web' && !self::isWebClient()) {
+            $input['client'] = 'api';
+        }
+        self::agentId();
         return $input;
     }
 
@@ -485,6 +696,29 @@ class Bootstrap
         }
 
         return $real;
+    }
+
+    /**
+     * Exige que $resolvedDir esté dentro de alguna de las raíces permitidas (carpetas de proyectos registrados).
+     * Evita que la API escriba archivos en cualquier carpeta del disco (AUD-B-08).
+     *
+     * @param string[] $roots
+     */
+    public static function assertInsideAllowedRoots(string $resolvedDir, array $roots): void
+    {
+        $norm = static fn(string $p): string => strtolower(rtrim(str_replace('\\', '/', $p), '/'));
+        $target = $norm(realpath($resolvedDir) ?: $resolvedDir);
+        foreach ($roots as $root) {
+            $real = is_string($root) && trim($root) !== '' ? realpath(trim($root)) : false;
+            if ($real === false) {
+                continue;
+            }
+            $base = $norm($real);
+            if ($target === $base || str_starts_with($target . '/', $base . '/')) {
+                return;
+            }
+        }
+        throw new \InvalidArgumentException('La carpeta de destino no pertenece a ningún proyecto registrado.');
     }
 
     /** Prohibe escribir archivos de usuario dentro de carpetas críticas del motor (data/, api/, config/, .git/). */

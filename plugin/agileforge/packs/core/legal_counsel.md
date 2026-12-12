@@ -16,6 +16,7 @@ capabilities:
 skills:
   - compliance-sentinel
   - legal-frameworks
+  - terms-and-disclaimers
 standards: [legal-iso27701-iso42001-oss]
 ---
 

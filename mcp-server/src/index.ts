@@ -42,6 +42,11 @@ if (wantsHttp) {
   const port = Number(portArg ? portArg.slice(7) : (process.env.AGILEFORGE_MCP_PORT || 3100));
   const host = process.env.AGILEFORGE_MCP_HOST || '127.0.0.1';
   const authToken = process.env.AGILEFORGE_MCP_HTTP_TOKEN || undefined;
+  // AUD-M-03: fuera de loopback el transporte HTTP expone escrituras; se exige token propio.
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host.toLowerCase()) && !authToken) {
+    process.stderr.write('AgileForge MCP: AGILEFORGE_MCP_HOST no es loopback; define AGILEFORGE_MCP_HTTP_TOKEN o usa 127.0.0.1.\n');
+    process.exit(2);
+  }
   const started = await startStreamableHttpServer(createServer, {
     host,
     port: Number.isFinite(port) ? port : 3100,

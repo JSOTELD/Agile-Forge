@@ -2,9 +2,10 @@
 // AgileForge Vista: panel de solo lectura. Usa únicamente el token de vista (nunca el principal).
 require_once __DIR__ . '/api/bootstrap.php';
 \AgileForge\Bootstrap::loadEnv();
+\AgileForge\Bootstrap::guardPage();
 $viewToken = method_exists('\AgileForge\Bootstrap', 'viewToken') ? \AgileForge\Bootstrap::viewToken() : '';
-$cssV = @filemtime(__DIR__ . '/assets/css/vista.css') ?: 1;
-$jsV = @filemtime(__DIR__ . '/assets/js/vista.js') ?: 1;
+$cssV = filemtime(__DIR__ . '/assets/css/vista.css') ?: 1;
+$jsV = filemtime(__DIR__ . '/assets/js/vista.js') ?: 1;
 $hasLogo = is_file(__DIR__ . '/assets/brand/symbol-agileforge-dark.png');
 ?>
 <!DOCTYPE html>

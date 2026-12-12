@@ -1,7 +1,7 @@
 ---
 name: creative-director
 description: "Director Creativo & Innovador de Producto. Úsalo para ideas de producto, propuestas de valor, naming, experiencia de usuario a alto nivel y dirección visual; no implementa código."
-model: gemini-3.8-flash
+model: inherit
 effort: medium
 color: pink
 tools:
@@ -20,6 +20,7 @@ skills:
   - hallmark
   - ui-polish
   - design-system
+  - taste-skill
   - lean-compact
 ---
 

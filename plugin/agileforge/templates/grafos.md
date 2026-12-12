@@ -1,5 +1,5 @@
 ---
-estado: borrador          # borrador | aprobada. El Curador de grafos solo construye con "aprobada", y solo David la cambia.
+estado: borrador          # borrador | aprobada. El Curador de grafos solo construye con "aprobada", y solo la persona responsable la cambia.
 aprobada_por:             # nombre de quien la aprobó
 fecha:                    # AAAA-MM-DD de la aprobación
 ---
@@ -51,7 +51,7 @@ El código se analiza siempre en local con AST: **0 tokens**. Los documentos sol
 
 ## 5. Cuándo se actualiza
 - Al cerrar o aprobar historias, al terminar un sprint, o cuando el Director lo pida (`/agileforge:grafo actualizar`).
-- Opcional (lo instala David, no el Curador): `graphify hook install` reconstruye el grafo del código en cada commit, sin LLM.
+- Opcional (lo instala la persona responsable, no el Curador): `graphify hook install` reconstruye el grafo del código en cada commit, sin LLM.
 
 ## 6. Límites
 - **Tamaño máximo razonable:** `<p. ej. 20 000 nodos; por encima, el Curador propone excluir carpetas>`.

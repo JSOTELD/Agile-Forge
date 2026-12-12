@@ -1,0 +1,79 @@
+{
+  "generated_at": "2026-12-12T09:43:57.567Z",
+  "agents": 6,
+  "rounds": 8,
+  "role": "backend_architect",
+  "requests": 384,
+  "latency_ms": {
+    "p50": 25,
+    "p95": 124,
+    "max": 156
+  },
+  "totals": {
+    "opportunities": 551,
+    "failures": 0
+  },
+  "ifc": 0,
+  "scenarios": [
+    {
+      "key": "S1_carrera_claim",
+      "title": "Carrera de directores por la misma historia",
+      "opportunities": 40,
+      "failures": 0,
+      "rate": 0
+    },
+    {
+      "key": "S2_cola_duplicados",
+      "title": "Tomas duplicadas (misma historia, varios directores) al vaciar la cola",
+      "opportunities": 20,
+      "failures": 0,
+      "rate": 0,
+      "claims": 20,
+      "duplicates": 0,
+      "missing": 0
+    },
+    {
+      "key": "S2_cola_desperdicio",
+      "title": "Llamadas desperdiciadas por conflicto al vaciar la cola",
+      "opportunities": 26,
+      "failures": 0,
+      "rate": 0,
+      "calls": 26,
+      "conflicts": 0,
+      "ms": 524,
+      "atomic": true
+    },
+    {
+      "key": "S3_robo_lock",
+      "title": "Acciones de un director sobre una historia bloqueada por otro",
+      "opportunities": 32,
+      "failures": 0,
+      "rate": 0,
+      "byKind": {}
+    },
+    {
+      "key": "S4_reservas",
+      "title": "Reservas de archivos simultáneas o ajenas",
+      "opportunities": 48,
+      "failures": 0,
+      "rate": 0
+    },
+    {
+      "key": "S5_visibilidad",
+      "title": "El tablero muestra qué agente concreto tiene la historia",
+      "opportunities": 1,
+      "failures": 0,
+      "rate": 0
+    },
+    {
+      "key": "S6_errores",
+      "title": "Respuestas 5xx, \"database is locked\" y avisos PHP",
+      "opportunities": 384,
+      "failures": 0,
+      "rate": 0,
+      "http5xx": 0,
+      "lockedErrors": 0,
+      "phpWarnings": 0
+    }
+  ]
+}

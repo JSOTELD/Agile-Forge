@@ -1,7 +1,7 @@
 ---
 name: devops-release
 description: "DevOps, CI/CD, Portabilidad & Release Engineer. Úsalo para pipelines GitHub Actions, compilación de bundles MCP, sincronización de versiones en manifiestos, portabilidad y scripts bin/."
-model: gemini-4-hydrogen
+model: inherit
 effort: medium
 color: blue
 tools:
@@ -22,6 +22,7 @@ tools:
   - mcp__plugin_agileforge_board__list_memories
   - mcp__plugin_agileforge_board__get_memory
 skills:
+  - ci-release-engineering
   - app-portable
   - security-hardening
   - clean-code

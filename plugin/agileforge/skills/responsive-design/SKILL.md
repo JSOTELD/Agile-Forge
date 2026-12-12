@@ -7,6 +7,7 @@ level: Principal
 status: active
 tags: ["AgileForge","design"]
 ---
+<!-- af-audit: familia-1 -->
 
 # Diseño responsive y móvil
 
@@ -25,6 +26,11 @@ Toda vista nueva o modificada, y especialmente tableros, tablas y formularios la
 9. **Imágenes**: `width`/`height` declarados, `srcset`/`sizes`, `loading="lazy"` bajo el pliegue.
 10. **Entradas**: `inputmode`, `type="email|tel|number"` y `autocomplete` correctos.
 
+11. **Container queries** para componentes reutilizables: `container-type: inline-size` en el padre y `@container (min-width: 30rem)` en el hijo; el componente se adapta a su hueco, no a la ventana.
+12. **Propiedades lógicas**: `margin-inline`, `padding-block`, `inset-inline-start` en vez de left/right, para soportar RTL e i18n.
+13. **Reflow (WCAG 1.4.10)**: contenido usable a 320 CSS px de ancho (equivale a 1280px con zoom 400%) sin scroll en dos direcciones.
+14. **Patrones de navegación**: *Priority+* (los enlaces que no caben pasan a "Más") o *off-canvas* (panel lateral con foco atrapado y cierre con Esc).
+
 ## Anti-patrones
 - Anchos fijos en px.
 - Ocultar funciones en móvil en vez de reorganizarlas.
@@ -34,7 +40,18 @@ Toda vista nueva o modificada, y especialmente tableros, tablas y formularios la
 - Layouts que dependen de un dispositivo concreto.
 
 ## Cómo verificar
-- Capturas a 320, 375, 768 y 1280px (DevTools o Playwright `page.setViewportSize`).
+- Capturas a 320, 360, 768 y 1280px (DevTools o Playwright `page.setViewportSize`).
 - Comprobación de desborde: `document.documentElement.scrollWidth <= window.innerWidth` en cada ancho.
 - Lista de objetivos táctiles revisados con su tamaño.
+- Zoom del navegador al 400% a 1280px: sin pérdida de contenido ni funciones.
 - Adjunta todo en `submit_for_review`.
+
+## Reglas AgileForge
+1. Mobile-first: la hoja base es la de 360px; los `@media (min-width)` amplían.
+2. Desborde horizontal a 320px o un objetivo táctil < 44px sin excepción justificada bloquean la entrega.
+3. Usa los breakpoints y tokens de `design-system`; no inventes puntos de corte por pantalla.
+
+## Fuentes y licencias
+- WCAG 2.2 SC 1.4.10 Reflow y SC 2.5.8 Target Size (W3C).
+- Container queries, propiedades lógicas y `dvh` según MDN Web Docs (CC BY-SA 2.5; solo se citan los nombres de las APIs).
+- Patrones Priority+ y off-canvas: nombres de patrones de uso común; texto propio.

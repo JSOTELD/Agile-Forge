@@ -6,23 +6,24 @@
 import { appData, apiFetch, escapeHtml, jsArg, localTime } from './state.js';
 import { showToast } from './ui.js';
 import { t as tr } from './i18n.js';
-import { roleLabel, avatarFor, statusLabel, priorityLabel, normalizePriority, roleCan } from './roles.js';
+import { roleLabel, avatarFor, statusLabel, priorityLabel, normalizePriority, roleCan, teamRoles } from './roles.js';
 
 const STATUS_ORDER = ['backlog', 'en_progreso', 'revision', 'completada'];
 
 export function renderKanban() {
     const tasks = appData.tasks || [];
-    const roles = appData.roles || [];
+    const roles = teamRoles();
 
     const query = (document.getElementById('kanban-search')?.value || '').toLowerCase().trim();
-    const roleFilter = document.getElementById('kanban-filter-role')?.value || 'all';
     const prioFilter = document.getElementById('kanban-filter-priority')?.value || 'all';
     const skillFilter = document.getElementById('kanban-filter-skill')?.value || 'all';
 
     // Poblar selector de roles en el filtro (sincrónico, sin carreras de setTimeout)
     const roleSel = document.getElementById('kanban-filter-role');
-    if (roleSel && roleSel.options.length !== roles.length + 1) {
+    const roleKey = roles.map(r => r.id).join(',');
+    if (roleSel && roleSel.dataset.roles !== roleKey) {
         const keep = roleSel.value;
+        roleSel.dataset.roles = roleKey;
         roleSel.length = 1;
         roles.forEach(r => {
             const opt = document.createElement('option');
@@ -33,6 +34,8 @@ export function renderKanban() {
         });
         roleSel.value = [...roleSel.options].some(o => o.value === keep) ? keep : 'all';
     }
+    // Se lee después de poblar: al cambiar de equipo, el rol filtrado puede haber dejado de existir
+    const roleFilter = roleSel?.value || 'all';
 
     // Poblar selector de skills en el filtro (refresca cuando el catálogo o proyecto cambia)
     const skillSel = document.getElementById('kanban-filter-skill');
@@ -111,6 +114,12 @@ export function renderKanban() {
         // El chip de modelo solo aporta cuando esta historia NO usa el motor global
         const showModelChip = !!aiModel && aiModel !== globalModel;
         const isLocked = !!t.locked_by;
+        // Edad del lock (SQLite guarda UTC sin zona): a los 30 min caduca y otro director puede tomarla
+        let lockMin = isLocked && t.locked_at ? Math.max(0, Math.floor((Date.now() - Date.parse(String(t.locked_at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(t.locked_at) ? '' : 'Z'))) / 60000)) : null;
+        if (lockMin !== null && !Number.isFinite(lockMin)) lockMin = null;
+        const lockStale = lockMin !== null && lockMin >= 30;
+        const lockAge = lockMin === null ? '' : (lockStale ? ` · ${tr('lock_stale', 'caducado')}` : ` · ${lockMin} ${tr('lock_min', 'min')}`);
+        const lockWho = t.locked_agent ? ` (${t.locked_agent})` : '';
         const isQaApproved = (t.status === 'revision' && !!(t.review_evidence?.qa_approved));
         const reviewDuration = t.review_evidence?.qa_approved?.review_duration_seconds ?? t.review_evidence?.review_duration_seconds;
         const isQuickReview = (reviewDuration !== undefined && reviewDuration !== null && Number(reviewDuration) < 300);
@@ -120,15 +129,15 @@ export function renderKanban() {
         const card = document.createElement('div');
         card.className = `kanban-card p-3.5 rounded-2xl bg-slate-950/90 border ${isLegal ? 'border-amber-500/30' : (isLocked ? 'border-indigo-500/40' : (isQaApproved ? 'border-emerald-500/40' : 'border-slate-800'))} hover:border-slate-600 transition shadow-sm space-y-2.5`;
         card.innerHTML = `
-            <div class="flex items-center justify-between gap-1 text-[10px]">
+            <div class="flex items-center justify-between gap-1 text-[12px]">
                 <div class="flex items-center gap-1.5 font-mono">
                     <span class="font-bold text-indigo-400">${escapeHtml(t.id)}</span>
                     <span class="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 font-bold text-slate-300">${pts} pts</span>
                 </div>
                 <div class="flex items-center gap-1">
                     ${isLocked ? `
-                        <span class="px-1.5 py-0.2 rounded font-mono text-[9px] bg-indigo-950/80 text-indigo-300 border border-indigo-500/40 flex items-center gap-0.5" title="${escapeHtml(tr('lock_by', 'Tomada por'))} ${escapeHtml(t.locked_by)}">
-                            <span aria-hidden="true">🔒</span> ${escapeHtml(roleLabel(t.locked_by))}
+                        <span class="px-1.5 py-0.2 rounded font-mono text-[12px] ${lockStale ? 'bg-amber-950/80 text-amber-300 border-amber-500/50' : 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40'} border flex items-center gap-0.5 whitespace-nowrap min-w-0" title="${escapeHtml(tr('lock_by', 'Tomada por'))} ${escapeHtml(t.locked_by + lockWho + lockAge)}">
+                            <span aria-hidden="true">${lockStale ? '⏳' : '🔒'}</span> <span class="truncate" style="max-width:9rem">${escapeHtml(roleLabel(t.locked_by) + lockAge)}</span>
                         </span>
                     ` : ''}
                     <span class="${priorityBadge[normalizePriority(t.priority)]}" title="${escapeHtml(tr('priority_lbl', 'Prioridad'))}: ${escapeHtml(priorityLabel(t.priority))}">
@@ -160,12 +169,12 @@ export function renderKanban() {
             ` : ''}
 
             <!-- Motor IA y Agente Asignado -->
-            <div class="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-900">
+            <div class="flex items-center justify-between text-[12px] text-slate-400 pt-1 border-t border-slate-900">
                 <span class="flex items-center gap-1.5 font-medium text-slate-300" title="${escapeHtml(t.assigned_to || '')}">
                     ${avatarFor(role || t.assigned_to, 24)} <span>${escapeHtml(roleShort)}</span>
                 </span>
                 ${showModelChip ? `
-                <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-purple-950/60 border border-purple-500/20 text-purple-300" title="${escapeHtml(tr('model_chip_tip', 'Esta historia usa un modelo distinto del motor global'))}">
+                <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-purple-950/60 border border-purple-500/20 text-purple-300" title="${escapeHtml(tr('model_chip_tip', 'Esta historia usa un modelo distinto del motor global'))}">
                     <span aria-hidden="true">🤖</span> ${escapeHtml(aiModel)}
                 </span>` : ''}
             </div>
@@ -174,7 +183,7 @@ export function renderKanban() {
             ${taskSkills.length > 0 ? `
                 <div class="flex flex-wrap gap-1 pt-0.5">
                     ${taskSkills.slice(0, 3).map(s => `
-                        <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-900 text-slate-400 border border-slate-800 cursor-pointer hover:border-indigo-500/40" onclick="openSkillDetail(${jsArg(s)})" title="Ver ficha técnica de ${escapeHtml(s)}">
+                        <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-slate-900 text-slate-400 border border-slate-800 cursor-pointer hover:border-indigo-500/40" onclick="openSkillDetail(${jsArg(s)})" title="Ver ficha técnica de ${escapeHtml(s)}">
                             ⚡ ${escapeHtml(s)}
                         </span>
                     `).join('')}
@@ -193,10 +202,10 @@ export function renderKanban() {
                 </div>
 
                 <div class="flex items-center gap-1">
-                    <button data-action="show-task-prompt" data-task-id="${escapeHtml(t.id)}" title="Ver Prompt de la Misión" class="px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 font-bold text-[10px] border border-indigo-500/30 transition flex items-center gap-1">
+                    <button data-action="show-task-prompt" data-task-id="${escapeHtml(t.id)}" title="Ver Prompt de la Misión" class="px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 font-bold text-[12px] border border-indigo-500/30 transition flex items-center gap-1">
                         <span>📋</span> Prompt
                     </button>
-                    <button data-action="request-task-review" data-task-id="${escapeHtml(t.id)}" title="Auditar DoD" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-[10px] border border-slate-800 transition">
+                    <button data-action="request-task-review" data-task-id="${escapeHtml(t.id)}" title="Auditar DoD" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-[12px] border border-slate-800 transition">
                         <span>✓</span> DoD
                     </button>
                 </div>
@@ -261,7 +270,7 @@ export function renderActivityFeed() {
 
     container.innerHTML = events.map(e => {
         const icon = eventIcons[e.event_type] || '⚡';
-        const clientBadge = e.client ? `<span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9px] font-mono text-indigo-300">${escapeHtml(e.client)}</span>` : '';
+        const clientBadge = e.client ? `<span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[12px] font-mono text-indigo-300">${escapeHtml(e.client)}</span>` : '';
         // Quién: el rol con su nombre corto; sin rol, quien actuó fue una persona desde el panel o un cliente externo
         const who = e.role_key
             ? `${avatarFor(e.role_key, 24)} <span class="font-bold text-slate-200" title="${escapeHtml(e.role_key)}">${escapeHtml(roleLabel(e.role_key))}</span>`
@@ -291,7 +300,7 @@ export function renderActivityFeed() {
                     ${taskTitle}
                     ${clientBadge}
                 </div>
-                <span class="text-[10px] font-mono text-slate-500 whitespace-nowrap ml-2">${time}</span>
+                <span class="text-[12px] font-mono text-slate-500 whitespace-nowrap ml-2">${time}</span>
             </div>
         `;
     }).join('');

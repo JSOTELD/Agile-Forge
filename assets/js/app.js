@@ -12,7 +12,8 @@ import {
     setActiveConfigRoleId,
     escapeHtml,
     apiFetch,
-    jsArg
+    jsArg,
+    runOnce
 } from './state.js';
 
 import {
@@ -121,6 +122,7 @@ import {
     showReviewPrompt,
     populateTaskSkillsSelector,
     renderJurisdictionBadge,
+    renderTeamBadge,
     openChangeWorkspaceModal,
     closeChangeWorkspaceModal,
     saveWorkspaceChange,
@@ -130,17 +132,17 @@ import {
 } from './bindings.js';
 
 import { renderDirectorPanel, isPluginMode } from './director.js';
-import { avatarFor, roleLabel, statusLabel, roleCan, capabilityLabel } from './roles.js';
+import { avatarFor, roleLabel, statusLabel, roleCan, capabilityLabel, teamRoles } from './roles.js';
 
 // RFC-001: chips con lo que el rol puede hacer en el tablero, y de dónde sale su definición
 function renderCapabilities(r) {
     const caps = Array.isArray(r.capabilities) ? r.capabilities : [];
-    const src = { core: t('role_src_core', 'pack core'), software: t('role_src_software', 'pack software'), project: t('role_src_project', 'rol del proyecto'), db: t('role_src_db', 'sin archivo de rol') }[r.role_source] || '';
+    const src = { core: t('role_src_core', 'pack core'), software: t('role_src_software', 'pack software'), videojuegos: t('role_src_videojuegos', 'pack videojuegos'), historias: t('role_src_historias', 'pack historias'), project: t('role_src_project', 'rol del proyecto'), db: t('role_src_db', 'sin archivo de rol') }[r.role_source] || '';
     const chips = caps.length
         ? caps.map(c => `<span class="cap-chip" title="${escapeHtml(c)}">${escapeHtml(capabilityLabel(c))}</span>`).join('')
         : `<span class="cap-chip cap-chip-none">${escapeHtml(t('caps_none', 'Solo lectura y comentarios'))}</span>`;
     return `<div class="space-y-1">
-        <div class="flex items-center justify-between text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+        <div class="flex items-center justify-between text-[12px] text-slate-400 uppercase font-bold tracking-wider">
             <span>${escapeHtml(t('caps_title', 'Puede'))}</span>
             ${src ? `<span class="normal-case font-mono font-normal text-slate-500">${escapeHtml(src)}</span>` : ''}
         </div>
@@ -159,7 +161,7 @@ export function renderPluginNotice() {
 // -------------------------------------------------------------
 // 1. CARGA DE DATOS & SINCRONIZACIÓN CON BACKEND SQLITE
 // -------------------------------------------------------------
-export async function fetchTeamData() {
+export async function fetchTeamData({ silent = false } = {}) {
     let rawData;
     try {
         const res = await apiFetch('api/tasks.php');
@@ -170,6 +172,7 @@ export async function fetchTeamData() {
         if (rawData && rawData.success === false) throw new Error(rawData.error || 'Respuesta de error del servidor');
     } catch (netErr) {
         console.error('Error de red al consultar api/tasks.php:', netErr);
+        if (silent) return;
         showToast('Sin conexión', 'No se pudo cargar el tablero: ' + (netErr.message || 'revisa que Apache esté encendido'), 'error', 6000);
         return;
     }
@@ -179,6 +182,7 @@ export async function fetchTeamData() {
         renderWorkspace();
         renderProjectSelector();
         renderJurisdictionBadge();
+        renderTeamBadge();
         renderAiEngineBadge();
         renderSprintBanner();
         renderRoles();
@@ -330,7 +334,7 @@ export function openCostsModal() {
                 const tokensVal = parseInt(a.tokens || 0).toLocaleString();
                 const modelName = a.ai_model || a.model || roleObj.ai_model || roleObj.engine?.label || '';
                 const modelBadge = modelName
-                    ? `<span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-900 border border-purple-500/30 text-purple-300">🤖 ${escapeHtml(modelName)}</span>`
+                    ? `<span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-slate-900 border border-purple-500/30 text-purple-300">🤖 ${escapeHtml(modelName)}</span>`
                     : '';
                 return `
                     <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-950 border border-slate-800/80">
@@ -341,12 +345,12 @@ export function openCostsModal() {
                                     <span class="font-bold text-white text-xs">${escapeHtml(roleObj.name || a.agent_role)}</span>
                                     ${modelBadge}
                                 </div>
-                                <span class="text-[10px] text-slate-400 font-mono">${a.calls} interacciones</span>
+                                <span class="text-[12px] text-slate-400 font-mono">${a.calls} interacciones</span>
                             </div>
                         </div>
                         <div class="text-right font-mono">
                             <span class="text-xs text-emerald-400 font-bold block">$${costVal}</span>
-                            <span class="text-[10px] text-slate-500">${tokensVal} tokens</span>
+                            <span class="text-[12px] text-slate-500">${tokensVal} tokens</span>
                         </div>
                     </div>
                 `;
@@ -494,7 +498,7 @@ function renderAgentMemoryItems() {
             <div class="p-6 text-center rounded-2xl bg-slate-950/40 border border-slate-800/80 text-slate-500 space-y-2">
                 <span class="text-3xl block">🧠</span>
                 <p>No hay nodos de memoria registrados para este agente en el proyecto actual.</p>
-                <p class="text-[11px] text-slate-600">Al completar historias de usuario, se auto-consolidan lecciones y avances deterministas aquí.</p>
+                <p class="text-[12px] text-slate-600">Al completar historias de usuario, se auto-consolidan lecciones y avances deterministas aquí.</p>
             </div>
         `;
         return;
@@ -526,19 +530,19 @@ function renderAgentMemoryItems() {
             <div class="p-3.5 rounded-2xl bg-slate-950 border border-slate-800/80 hover:border-slate-700 transition space-y-2 ${opacityClass}">
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2 flex-wrap">
-                        <span class="text-[10px] font-mono px-2 py-0.5 rounded-full border ${badgeClass}">
+                        <span class="text-[12px] font-mono px-2 py-0.5 rounded-full border ${badgeClass}">
                             ${escapeHtml(typeLabel)}
                         </span>
-                        <span class="text-[10px] font-mono text-purple-300 bg-purple-950/40 px-1.5 py-0.5 rounded border border-purple-500/20">
+                        <span class="text-[12px] font-mono text-purple-300 bg-purple-950/40 px-1.5 py-0.5 rounded border border-purple-500/20">
                             ⭐ ${m.importance_score}/10
                         </span>
-                        ${m.role_id === 'all' ? '<span class="text-[9px] font-mono text-indigo-300 bg-indigo-950/30 px-1 rounded border border-indigo-500/20">Global Equipo</span>' : ''}
+                        ${m.role_id === 'all' ? '<span class="text-[12px] font-mono text-indigo-300 bg-indigo-950/30 px-1 rounded border border-indigo-500/20">Global Equipo</span>' : ''}
                     </div>
                     <div class="flex items-center gap-1.5">
-                        <button onclick="toggleAgentMemory(${jsArg(m.id)}, ${!isActive})" class="text-[11px] px-2 py-0.5 rounded-lg border transition font-mono ${isActive ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-amber-300' : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300 hover:bg-emerald-900/40'}">
+                        <button onclick="toggleAgentMemory(${jsArg(m.id)}, ${!isActive})" class="text-[12px] px-2 py-0.5 rounded-lg border transition font-mono ${isActive ? 'bg-slate-900 border-slate-700 text-slate-400 hover:text-amber-300' : 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300 hover:bg-emerald-900/40'}">
                             ${isActive ? '⏸️ Desactivar' : '▶️ Activar'}
                         </button>
-                        <button onclick="deleteAgentMemory(${jsArg(m.id)})" class="text-[11px] px-2 py-0.5 rounded-lg bg-rose-950/30 hover:bg-rose-900/50 border border-rose-500/30 text-rose-300 transition" title="Eliminar nodo">
+                        <button onclick="deleteAgentMemory(${jsArg(m.id)})" class="text-[12px] px-2 py-0.5 rounded-lg bg-rose-950/30 hover:bg-rose-900/50 border border-rose-500/30 text-rose-300 transition" title="Eliminar nodo">
                             🗑️
                         </button>
                     </div>
@@ -552,7 +556,9 @@ function renderAgentMemoryItems() {
     }).join('');
 }
 
-export async function saveNewAgentMemory() {
+export function saveNewAgentMemory(...a) { return runOnce('new-memory', () => saveNewAgentMemoryImpl(...a)); }
+
+async function saveNewAgentMemoryImpl() {
     const typeEl = document.getElementById('new-memory-type');
     const impEl = document.getElementById('new-memory-importance');
     const scopeEl = document.getElementById('new-memory-scope');
@@ -642,15 +648,16 @@ export function renderRoles() {
     const countEl = document.getElementById('role-count');
     if (!container || !appData.roles) return;
 
-    if (countEl) countEl.textContent = `${appData.roles.length} agentes`;
-    if (navCount) navCount.textContent = `${appData.roles.length}`;
+    const roles = teamRoles();
+    if (countEl) countEl.textContent = `${roles.length} ${t('team_agents', 'agentes')}`;
+    if (navCount) navCount.textContent = `${roles.length}`;
 
     const providers = appData.ai_engine?.available_providers || [];
     const execMode = appData.ai_engine?.execution_mode || 'cli';
     const roleRouting = !!appData.ai_engine?.role_routing_enabled;
     const pluginMode = isPluginMode();
 
-    container.innerHTML = appData.roles.map(r => {
+    container.innerHTML = roles.map(r => {
         const assignedSkills = r.assigned_skills || [];
         const isLegal = roleCan(r, 'can_audit_compliance');
         const isUx = r.id === 'frontend_master';
@@ -664,18 +671,18 @@ export function renderRoles() {
         const eng = r.engine || {};
         const sourceText = { role: 'motor propio del rol', local: 'IA local', global: 'motor global', none: 'sin motor' }[eng.source] || '';
         const engineBadge = eng.ready
-            ? `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-950 border ${eng.kind === 'local' ? 'border-emerald-500/40 text-emerald-300' : 'border-purple-500/40 text-purple-300'} flex items-center gap-1" title="Responde con ${escapeHtml(eng.label)} (${sourceText})${eng.reason ? ' — ' + escapeHtml(eng.reason) : ''}">🤖 ${escapeHtml(eng.label)}</span>`
+            ? `<span class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-slate-950 border ${eng.kind === 'local' ? 'border-emerald-500/40 text-emerald-300' : 'border-purple-500/40 text-purple-300'} flex items-center gap-1" title="Responde con ${escapeHtml(eng.label)} (${sourceText})${eng.reason ? ' — ' + escapeHtml(eng.reason) : ''}">🤖 ${escapeHtml(eng.label)}</span>`
             : pluginMode
-            ? `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-900 border border-slate-600 text-slate-300 flex items-center gap-1" title="${escapeHtml(t('plugin_engine_hint'))}">${escapeHtml(t('plugin_engine_badge'))}</span>`
-            : `<span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-950 border border-amber-500/40 text-amber-300 flex items-center gap-1" title="${escapeHtml(eng.reason || '')}">⚠️ Sin motor</span>`;
+            ? `<span class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-slate-900 border border-slate-600 text-slate-300 flex items-center gap-1" title="${escapeHtml(t('plugin_engine_hint'))}">${escapeHtml(t('plugin_engine_badge'))}</span>`
+            : `<span class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-slate-950 border border-amber-500/40 text-amber-300 flex items-center gap-1" title="${escapeHtml(eng.reason || '')}">⚠️ Sin motor</span>`;
         const currentVal = r.ai_provider === 'local' ? 'local::' : (r.ai_provider ? `${r.ai_provider}::${r.ai_model || ''}` : '');
         const engineSelect = `
             <div class="space-y-1">
                 <div class="flex items-center justify-between">
-                    <label class="block text-[10px] uppercase text-slate-400 font-bold tracking-wider">Motor de IA de este rol</label>
-                    ${!roleRouting ? `<span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Actívalo en Motor IA → Enrutamiento Especializado por Rol">Global activo</span>` : ''}
+                    <label class="block text-[12px] uppercase text-slate-400 font-bold tracking-wider">Motor de IA de este rol</label>
+                    ${!roleRouting ? `<span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Actívalo en Motor IA → Enrutamiento Especializado por Rol">Global activo</span>` : ''}
                 </div>
-                <select onchange="changeRoleEngine(${jsArg(r.id)}, this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-[11px] font-mono outline-none focus:border-purple-500 ${!roleRouting ? 'opacity-70' : ''}">
+                <select onchange="changeRoleEngine(${jsArg(r.id)}, this.value)" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-[12px] font-mono outline-none focus:border-purple-500 ${!roleRouting ? 'opacity-70' : ''}">
                     <option value="" ${currentVal === '' ? 'selected' : ''}>Heredar (motor global o IA local)</option>
                     <option value="local::" ${currentVal === 'local::' ? 'selected' : ''}>🏠 IA local activa (Ollama / Colibri)</option>
                     ${providers.map(p => `
@@ -691,8 +698,8 @@ export function renderRoles() {
                             }).join('')}
                         </optgroup>`).join('')}
                 </select>
-                ${!roleRouting ? `<p class="text-[10px] text-indigo-300">ℹ️ Enrutamiento desactivado: este rol usa el motor global <strong>${escapeHtml(appData.ai_engine?.provider_name || 'Global')}</strong>.</p>` : `
-                <p class="text-[10px] ${eng.ready || pluginMode ? 'text-slate-400' : 'text-amber-300'}">${eng.ready ? `Responde ahora: <span class="font-mono text-slate-200">${escapeHtml(eng.label)}</span> (${sourceText})` : (pluginMode ? escapeHtml(t('plugin_engine_hint')) : escapeHtml(eng.reason || 'Sin motor disponible'))}${eng.ready && eng.reason ? `<br><span class="text-amber-300/80">${escapeHtml(eng.reason)}</span>` : ''}</p>`}
+                ${!roleRouting ? `<p class="text-[12px] text-indigo-300">ℹ️ Enrutamiento desactivado: este rol usa el motor global <strong>${escapeHtml(appData.ai_engine?.provider_name || 'Global')}</strong>.</p>` : `
+                <p class="text-[12px] ${eng.ready || pluginMode ? 'text-slate-400' : 'text-amber-300'}">${eng.ready ? `Responde ahora: <span class="font-mono text-slate-200">${escapeHtml(eng.label)}</span> (${sourceText})` : (pluginMode ? escapeHtml(t('plugin_engine_hint')) : escapeHtml(eng.reason || 'Sin motor disponible'))}${eng.ready && eng.reason ? `<br><span class="text-amber-300/80">${escapeHtml(eng.reason)}</span>` : ''}</p>`}
             </div>`;
         const isDirector = roleCan(r, 'can_orchestrate');
         if (isDirector) badgeGlow = 'border-amber-500/50 bg-gradient-to-br from-amber-950/30 to-slate-950 md:col-span-2 lg:col-span-3';
@@ -705,7 +712,7 @@ export function renderRoles() {
                             <span class="text-3xl p-1.5 rounded-2xl bg-slate-900 border border-slate-800 inline-flex">${avatarFor(r, 40)}</span>
                             <div>
                                 <h4 class="font-extrabold text-white text-sm">${escapeHtml(r.name)}</h4>
-                                <span class="text-[10px] text-slate-400 font-mono">${escapeHtml(r.alias)}</span>
+                                <span class="text-[12px] text-slate-400 font-mono">${escapeHtml(r.alias)}</span>
                             </div>
                         </div>
                         ${engineBadge}
@@ -713,18 +720,18 @@ export function renderRoles() {
 
                     <p class="text-xs text-slate-300">${escapeHtml(r.specialty)}</p>
                     ${renderCapabilities(r)}
-                    ${isDirector ? `<p class="text-[11px] text-amber-200/90">${escapeHtml(r.description || '')}</p>` : ''}
+                    ${isDirector ? `<p class="text-[12px] text-amber-200/90">${escapeHtml(r.description || '')}</p>` : ''}
                     ${engineSelect}
 
                     <!-- Chips de Skills Asignadas -->
                     <div class="space-y-1.5">
-                        <div class="flex items-center justify-between text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+                        <div class="flex items-center justify-between text-[12px] text-slate-400 uppercase font-bold tracking-wider">
                             <span>Skills Activas (${assignedSkills.length})</span>
-                            <button onclick="openSkillsConfig(${jsArg(r.id)})" class="text-indigo-400 hover:text-indigo-300 lowercase text-[10px] underline">editar</button>
+                            <button onclick="openSkillsConfig(${jsArg(r.id)})" class="text-indigo-400 hover:text-indigo-300 lowercase text-[12px] underline">editar</button>
                         </div>
                         <div class="flex flex-wrap gap-1">
                             ${assignedSkills.map(s => `
-                                <span class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 flex items-center gap-1 cursor-pointer hover:border-indigo-500/40" onclick="openSkillDetail(${jsArg(s)})">
+                                <span class="text-[12px] font-mono px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 text-slate-300 flex items-center gap-1 cursor-pointer hover:border-indigo-500/40" onclick="openSkillDetail(${jsArg(s)})">
                                     <span>⚡</span> <span>${escapeHtml(s)}</span>
                                 </span>
                             `).join('')}
@@ -843,7 +850,7 @@ export async function toggleRoleRoutingImmediate(enabled) {
 }
 
 export function populateRoleSelects() {
-    const roles = appData.roles || [];
+    const roles = teamRoles();
     const fill = (sel, label, fallback) => {
         if (!sel) return;
         const prev = sel.value;
@@ -984,6 +991,24 @@ window.toggleLanguage = toggleLanguage;
 window.renderPluginNotice = renderPluginNotice;
 window.setLanguage = setLanguage;
 
+/**
+ * ¿Debe saltarse el auto-refresco del tablero? Sí si la pestaña está oculta, no es el tablero o el usuario
+ * está en medio de algo: escribiendo, con foco en una tarjeta, con un modal abierto o con el chat desplegado.
+ * Función pura sobre el documento (la prueba tests/refresco.test.mjs la ejecuta con un DOM simulado).
+ */
+function boardRefreshBlocked(doc, tab) {
+    if (doc.hidden || tab !== 'kanban') return true;
+    const el = doc.activeElement;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
+    // Foco de teclado en una tarjeta o sus botones: re-renderizar lo perdería
+    if (el && el.closest && el.closest('.kanban-card')) return true;
+    // Los modales de index.php son <div id="…-modal" class="… hidden">; el chat es un cajón deslizante
+    if (doc.querySelector('dialog[open], [role="dialog"]:not(.hidden), [id$="-modal"]:not(.hidden)')) return true;
+    const drawer = doc.getElementById('chat-drawer');
+    if (drawer && !drawer.classList.contains('translate-x-full')) return true;
+    return false;
+}
+
 // -------------------------------------------------------------
 // 6. INICIALIZACIÓN AL CARGAR EL DOM
 // -------------------------------------------------------------
@@ -1036,4 +1061,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             renderActivityFeed();
         }
     }, 12000);
+
+    // Auto-refresco del tablero cada 15 s: varios directores (Claude, Gemini…) lo mueven a la vez.
+    // No interrumpe: solo con la pestaña visible, en el tablero, sin modales abiertos ni foco en un campo.
+    let boardRefreshing = false;
+    setInterval(async () => {
+        if (boardRefreshing || boardRefreshBlocked(document, currentTab)) return;
+        boardRefreshing = true;
+        try {
+            await fetchTeamData({ silent: true });
+        } finally {
+            boardRefreshing = false;
+        }
+    }, 15000);
 });

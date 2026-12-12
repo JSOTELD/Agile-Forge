@@ -3,7 +3,7 @@
  * Asignación de skills por agente, explorador de toolkit y visor de fichas técnicas SKILL.md.
  */
 
-import { appData, apiFetch, escapeHtml, activeConfigRoleId, setActiveConfigRoleId, jsArg } from './state.js';
+import { appData, apiFetch, escapeHtml, activeConfigRoleId, setActiveConfigRoleId, jsArg, runOnce } from './state.js';
 import { roleLabel } from './roles.js';
 import { showToast } from './ui.js';
 
@@ -97,11 +97,11 @@ export function renderSkillsCards() {
                         <span class="font-bold text-white flex items-center gap-1">
                             <span>${escapeHtml(s.icon || '⚡')}</span> <span>${escapeHtml(s.name)}</span>
                         </span>
-                        <span class="text-[9px] px-1.5 py-0.2 rounded-full font-mono text-slate-400 bg-slate-900 border border-slate-800 whitespace-nowrap">
+                        <span class="text-[12px] px-1.5 py-0.2 rounded-full font-mono text-slate-400 bg-slate-900 border border-slate-800 whitespace-nowrap">
                             ${escapeHtml(s.category_name || s.category)}
                         </span>
                     </div>
-                    <p class="text-[11px] text-slate-400 leading-snug">${escapeHtml(s.description || '')}</p>
+                    <p class="text-[12px] text-slate-400 leading-snug">${escapeHtml(s.description || '')}</p>
                 </div>
                 <button type="button" onclick="openSkillDetail(${jsArg(s.id)})" title="Ver Ficha Técnica" class="text-slate-500 hover:text-indigo-400 p-1">
                     ℹ️
@@ -169,8 +169,8 @@ export function openSkillDetail(skillId) {
         const roles = skill.recommended_roles || [];
         rolesContainer.innerHTML = roles.map(rId => {
             const role = (appData.roles || []).find(r => r.id === rId);
-            return `<span class="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[10px] text-slate-300 font-mono">${role ? role.avatar : '🤖'} ${role ? role.name : rId}</span>`;
-        }).join('') || '<span class="text-slate-500 text-[10px]">Todos los agentes</span>';
+            return `<span class="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-[12px] text-slate-300 font-mono">${role ? role.avatar : '🤖'} ${role ? role.name : rId}</span>`;
+        }).join('') || '<span class="text-slate-500 text-[12px]">Todos los agentes</span>';
     }
 
     const modal = document.getElementById('skill-detail-modal');
@@ -202,7 +202,9 @@ export function closeAddSkillModal() {
     document.getElementById('add-skill-form')?.reset();
 }
 
-export async function handleCreateCustomSkill(e) {
+export function handleCreateCustomSkill(...a) { return runOnce('create-skill', () => handleCreateCustomSkillImpl(...a)); }
+
+async function handleCreateCustomSkillImpl(e) {
     if (e && e.preventDefault) e.preventDefault();
     const name = document.getElementById('new-skill-name')?.value?.trim();
     const category = document.getElementById('new-skill-category')?.value || 'engineering';
