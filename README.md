@@ -156,6 +156,15 @@ Each agent has its own model and effort, so the expensive model is used only whe
 - Anything else is rejected with a clear 403/409 message. The Managing Director cannot complete stories either.
 - The lock is released when the story is completed or goes back to the backlog; `request_changes` returns it to in progress and keeps the developer's lock.
 
+### Several directors at once (Claude, Gemini…)
+
+- Each MCP server is one **agent**. Give every director a stable id with `AGILEFORGE_AGENT_ID` (for example `claude-backend-1`, `gemini-backend-2`); without it the id is random per process, and a restarted director has to wait 30 minutes for its own lock to expire.
+- The lock belongs to the agent that claimed the story, not to the whole role: another director of the same role cannot renew it, hand it off, submit it or release its file leases (409).
+- Use `claim_next_task` instead of `get_next_task` + `claim_task`: it picks and locks the next unblocked story in one transaction, so two directors never get the same story.
+- A story only starts through `claim_task` / `claim_next_task` (dependencies and capabilities are checked there). `update_task_status(en_progreso)` and `heartbeat_task` on an unlocked story return 409.
+- A lock older than 30 minutes expires: the story goes back to the `claim_next_task` queue and the board shows the lock as expired.
+- `agent_id` is a declared identity, not an authenticated one: it prevents accidents between cooperating directors, not a malicious agent on the same token.
+
 ---
 
 ## 👁️ Web view page (`vista.php`)

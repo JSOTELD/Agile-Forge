@@ -410,6 +410,7 @@ class BoardService
             if (in_array($st, ['completada', 'backlog'], true)) {
                 // ADR-004: el lock se libera al pasar a completada o backlog
                 $set[] = 'locked_by = NULL';
+                $set[] = 'locked_agent = NULL';
                 $set[] = 'locked_at = NULL';
             }
         }

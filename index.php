@@ -171,7 +171,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
         html.theme-light .text-slate-400,
         html.theme-paper .text-slate-400 {
-            color: #94a3b8 !important;
+            color: #64748b !important;
         }
 
         html.theme-light input,
@@ -362,7 +362,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
         html.theme-light #sprint-hero-banner .text-slate-400,
         html.theme-paper #sprint-hero-banner .text-slate-400 {
-            color: #94a3b8 !important;
+            color: #64748b !important;
         }
 
         /* 4. Columnas Kanban y Encabezados con Alto Contraste */
@@ -460,7 +460,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
         html.theme-light header .text-slate-400,
         html.theme-paper header .text-slate-400 {
-            color: #94a3b8 !important;
+            color: #64748b !important;
         }
 
         html.theme-light header .text-slate-200,
@@ -769,7 +769,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         /* Interruptor de IA local: apagado = pista clara con borde; encendido = verde */
         html.theme-light #local-ai-track, html.theme-paper #local-ai-track { box-shadow: inset 0 0 0 1px #94a3b8; }
         html.theme-light #local-ai-track.bg-slate-700, html.theme-paper #local-ai-track.bg-slate-700 { background-color: #e2e8f0 !important; }
-        html.theme-light #local-ai-track.bg-slate-700 #local-ai-knob, html.theme-paper #local-ai-track.bg-slate-700 #local-ai-knob { background-color: #94a3b8; }
+        html.theme-light #local-ai-track.bg-slate-700 #local-ai-knob, html.theme-paper #local-ai-track.bg-slate-700 #local-ai-knob { background-color: #64748b; }
 
         /* Cifras del sprint: fila en escritorio, cuadrícula 2×2 en móvil */
         .sprint-stats { display: flex; align-items: center; gap: .6rem 1.5rem; flex-wrap: wrap; }

@@ -239,7 +239,7 @@ trait TaskCoordinationEndpoints
             'steps'          => $strList($input['steps'] ?? []),
             'files_to_touch' => $strList($input['files_to_touch'] ?? []),
             'risks'          => $strList($input['risks'] ?? []),
-        ], $client);
+        ], $client, Bootstrap::agentId());
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
         }

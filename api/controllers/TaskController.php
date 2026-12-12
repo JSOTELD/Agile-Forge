@@ -391,8 +391,9 @@ class TaskController
             'certified_at'      => date('c')
         ];
 
-        $result = Database::transaction(function (PDO $pdo) use ($id, $evidence, $roleKey, $summary) {
-            $stmt = $pdo->prepare("SELECT status, locked_by FROM tasks WHERE id = ?");
+        $agentId = Bootstrap::agentId();
+        $result = Database::transaction(function (PDO $pdo) use ($id, $evidence, $roleKey, $summary, $client, $agentId) {
+            $stmt = $pdo->prepare("SELECT status, locked_by, locked_agent FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $row = $stmt->fetch();
             $stmt->closeCursor();
@@ -407,6 +408,11 @@ class TaskController
                 return ['error' => $locker === ''
                     ? "Nadie tiene el lock de esta historia: tómala con claim_task antes de entregarla (rol indicado: '{$roleKey}')."
                     : "Solo el rol que tiene el lock ('{$locker}') puede entregar esta historia (rol indicado: '{$roleKey}').", 'code' => 403];
+            }
+            // Con varios directores del mismo rol, entrega solo el agente que la tomó
+            $holder = trim((string)($row['locked_agent'] ?? ''));
+            if ($holder !== '' && $client !== 'web' && $agentId !== $holder) {
+                return ['error' => "La historia la tiene otro agente del rol {$locker}: {$holder}. Solo ese agente puede entregarla.", 'code' => 409];
             }
 
             $pdo->prepare("UPDATE tasks SET status = 'revision', review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")

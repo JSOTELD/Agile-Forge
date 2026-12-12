@@ -220,7 +220,7 @@ class TaskReviewService
 
                 if ($humanSignoff) {
                     // Firma humana activa: permanece en revisión, se libera el lock, se marca qa_approved
-                    $pdo->prepare("UPDATE tasks SET status = 'revision', locked_by = NULL, locked_at = NULL, review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                    $pdo->prepare("UPDATE tasks SET status = 'revision', locked_by = NULL, locked_agent = NULL, locked_at = NULL, review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                         ->execute([$evidenceJson, $id]);
 
                     $payload = [
@@ -237,7 +237,7 @@ class TaskReviewService
                     $this->repo->addComment($id, $reviewerRole, $reviewerRole, '🔍', $comment);
                 } else {
                     // Firma humana inactiva: pasa a completada directamente
-                    $pdo->prepare("UPDATE tasks SET status = 'completada', locked_by = NULL, locked_at = NULL, review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                    $pdo->prepare("UPDATE tasks SET status = 'completada', locked_by = NULL, locked_agent = NULL, locked_at = NULL, review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                         ->execute([$evidenceJson, $id]);
 
                     $payload = [

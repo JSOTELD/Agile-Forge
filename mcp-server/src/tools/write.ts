@@ -244,10 +244,11 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
       description: 'Libera las reservas de archivos (file leases) de una historia (todas o las rutas indicadas).',
       inputSchema: {
         task_id: z.string().max(20000),
+        role_key: z.string().max(20000).optional().describe('Rol que tiene la historia (no hace falta si este mismo agente la tomó)'),
         files: z.array(z.string().max(20000).min(1)).optional().describe('Rutas específicas a liberar (si se omite, libera todas las de la historia)'),
       },
       annotations: WRITE,
-    }, (a) => post(`tasks/${enc(a.task_id)}/leases/release`, { files: a.files }));
+    }, (a) => post(`tasks/${enc(a.task_id)}/leases/release`, { role_key: a.role_key, files: a.files }));
   }
 
   if (has('meetings')) {

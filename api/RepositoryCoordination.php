@@ -19,7 +19,7 @@ trait RepositoryCoordination
     // heartbeats, handoffs estructurados y reservas de archivos (file leases)
     // ------------------------------------------------------------------
 
-    /** Siguiente historia en backlog sin dependencias pendientes, ordenada por prioridad y antigüedad. */
+    /** Siguiente historia libre (backlog, o en_progreso huérfana: sin lock o con lock vencido) sin dependencias pendientes, por prioridad y antigüedad. */
     public function getNextUnblockedTask(?string $projectId = null, ?string $role = null): array
     {
         $pid = (string)($this->resolveProject($projectId)['id'] ?? 'default');
@@ -33,7 +33,8 @@ trait RepositoryCoordination
         }
 
         $sql = "SELECT id, title, priority, story_points, assigned_to, user_story, dod, depends_on_json, handoff_json, created_at
-                FROM tasks WHERE {$cl} AND status = 'backlog'";
+                FROM tasks WHERE {$cl} AND (status = 'backlog'
+                    OR (status = 'en_progreso' AND (locked_by IS NULL OR locked_by = '' OR locked_at < datetime('now', '-30 minutes'))))";
         $qParams = $params;
         if ($role !== null && trim($role) !== '') {
             $sql .= " AND assigned_to = ?";
@@ -217,12 +218,20 @@ trait RepositoryCoordination
             if (($task['status'] ?? '') !== 'en_progreso') {
                 return ['success' => false, 'error' => "Solo se puede renovar heartbeat de historias en_progreso (estado actual: {$task['status']}).", 'code' => 409];
             }
+            // Heartbeat renueva, no toma: sin lock propio hay que pasar por claim_task (dependencias y capacidades)
+            if ($client !== 'web' && (string)($task['locked_by'] ?? '') !== $roleKey) {
+                return ['success' => false, 'error' => "La historia {$id} no está tomada por el rol {$roleKey}: tómala con claim_task antes de renovarla.", 'code' => 409];
+            }
             if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
                 return ['success' => false, 'error' => $err, 'code' => 409];
             }
+            // Lock vencido: lo recupera quien renueva. Vigente: se conserva el agente que lo tiene (no se adopta uno ajeno)
+            $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
+            $holder = trim((string)($task['locked_agent'] ?? ''));
+            $newAgent = (time() - $lockedAt) >= 1800 ? $agentId : ($holder !== '' ? $holder : null);
 
-            $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_agent = COALESCE(?, locked_agent), locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-                ->execute([$roleKey, $agentId, $id]);
+            $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_agent = ?, locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                ->execute([$roleKey, $newAgent, $id]);
 
             $newExpiry = gmdate('Y-m-d H:i:s', time() + 3600);
             $lStmt = $pdo->prepare("UPDATE file_leases SET expires_at = ? WHERE task_id = ? AND role_key = ?");
@@ -233,7 +242,7 @@ trait RepositoryCoordination
                 'success'        => true,
                 'task_id'        => $id,
                 'locked_by'      => $roleKey,
-                'locked_agent'   => $agentId ?? ($task['locked_agent'] ?? null),
+                'locked_agent'   => $newAgent,
                 'ttl_seconds'    => 1800,
                 'leases_renewed' => $leasesRenewed,
             ];
@@ -443,7 +452,11 @@ trait RepositoryCoordination
                 $tStmt->execute([$taskId]);
                 $task = $tStmt->fetch() ?: [];
                 $tStmt->closeCursor();
-                $who = $roleKey !== null && $roleKey !== '' ? $roleKey : (string)($task['locked_by'] ?? '');
+                // Sin role_key solo vale ser el agente que tiene el lock; si no, se exige el rol (antes se suplía con locked_by y nunca fallaba)
+                $holder = trim((string)($task['locked_agent'] ?? ''));
+                $who = $roleKey !== null && $roleKey !== ''
+                    ? $roleKey
+                    : (($agentId !== null && $holder !== '' && $agentId === $holder) ? (string)($task['locked_by'] ?? '') : '');
                 if ($task && ($err = self::lockConflict($task, $who, $agentId, $client)) !== null) {
                     return ['success' => false, 'error' => $err, 'code' => 409];
                 }
@@ -465,21 +478,19 @@ trait RepositoryCoordination
     }
 
     /** Plan Approval Gate: registra el plan técnico previo a la implementación. */
-    public function submitPlan(string $id, string $roleKey, array $planData, string $client = 'mcp'): array
+    public function submitPlan(string $id, string $roleKey, array $planData, string $client = 'mcp', ?string $agentId = null): array
     {
-        return Database::transaction(function (PDO $pdo) use ($id, $roleKey, $planData, $client) {
-            $stmt = $pdo->prepare("SELECT id, status, locked_by, locked_at FROM tasks WHERE id = ?");
+        return Database::transaction(function (PDO $pdo) use ($id, $roleKey, $planData, $client, $agentId) {
+            $stmt = $pdo->prepare("SELECT id, status, locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $task = $stmt->fetch();
             $stmt->closeCursor();
             if (!$task) {
                 return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
             }
-            if (!empty($task['locked_by']) && $task['locked_by'] !== $roleKey) {
-                $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
-                if ((time() - $lockedAt) < 1800) {
-                    return ['success' => false, 'error' => "La historia está bloqueada por el rol: {$task['locked_by']}", 'code' => 409];
-                }
+            // Mismo criterio que el resto del flujo: rol y, con varios directores del rol, agente concreto
+            if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
+                return ['success' => false, 'error' => $err, 'code' => 409];
             }
             $plan = [
                 'status'         => 'pending',

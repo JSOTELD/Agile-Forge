@@ -390,6 +390,10 @@ class Repository
                 if (($err = self::lockConflict($lock, (string)$roleKey, $agentId, (string)$client)) !== null) {
                     return ['success' => false, 'error' => $err, 'code' => 409];
                 }
+                // Empezar una historia sin lock salta dependencias y capacidades: eso solo lo hace claim_task
+                if ($status === 'en_progreso' && $lock['status'] !== 'en_progreso' && trim((string)($lock['locked_by'] ?? '')) === '') {
+                    return ['success' => false, 'error' => "Nadie tiene el lock de la historia {$id}: tómala con claim_task (o claim_next_task), que comprueba dependencias y capacidades.", 'code' => 409];
+                }
             }
             // ADR-004: el lock se libera al pasar a completada o backlog
             $release = in_array($status, ['completada', 'backlog'], true) ? ', locked_by = NULL, locked_agent = NULL, locked_at = NULL' : '';

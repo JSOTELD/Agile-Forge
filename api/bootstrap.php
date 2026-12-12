@@ -554,7 +554,6 @@ class Bootstrap
         return $proof !== '' && $sent !== '' && hash_equals($proof, $sent);
     }
 
-    /** Degrada client "web" a "api" si la petición no demuestra venir del panel. */
     /** Identidad del agente concreto que hace la petición (dos directores del mismo rol son agentes distintos). */
     private static ?string $agentId = null;
 
@@ -577,6 +576,7 @@ class Bootstrap
         return self::$agentId ?? self::normalizeAgentId($_SERVER['HTTP_X_AGILEFORGE_AGENT'] ?? null);
     }
 
+    /** Degrada client "web" a "api" si la petición no demuestra venir del panel, y recoge el agent_id del cuerpo. */
     public static function sanitizeClient(array $input): array
     {
         if (array_key_exists('agent_id', $input)) {

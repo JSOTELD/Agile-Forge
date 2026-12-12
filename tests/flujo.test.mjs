@@ -83,3 +83,43 @@ test('Reunión: convertir acuerdos dos veces a la vez crea las historias una sol
   const codes = [a.status, b.status].sort();
   assert.deepEqual(codes, [200, 409], `${a.text} | ${b.text}`);
 });
+
+// Tribunal, ronda 1: huecos del lock por agente
+const A = { role_key: 'backend_architect', client: 'claude-code', agent_id: 'tribunal-A' };
+const B = { role_key: 'backend_architect', client: 'gemini-cli', agent_id: 'tribunal-B' };
+
+test('Sin claim no se empieza: ni update_task_status(en_progreso) ni heartbeat crean el lock', async () => {
+  const t = await newTask();
+  const st = await action('update_task_status', { task_id: t.id, status: 'en_progreso', role: 'backend_architect', client: 'claude-code', agent_id: 'tribunal-A' });
+  assert.equal(st.status, 409, st.text);
+  const hb = await api('POST', `tasks/${t.id}/heartbeat`, A);
+  assert.equal(hb.status, 409, hb.text);
+  const got = await api('GET', `tasks/${t.id}`);
+  assert.equal(got.json.task?.status ?? got.json.status, 'backlog');
+});
+
+test('Otro agente del mismo rol no entrega ni libera reservas de una historia ajena', async () => {
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const rel = await api('POST', `tasks/${t.id}/leases/release`, { client: 'gemini-cli', agent_id: 'tribunal-B' });
+  assert.equal(rel.status, 409, rel.text);
+  const sub = await action('submit_for_review', { task_id: t.id, ...B, evidence: { files_changed: ['api/Repository.php'], tests_run: ['node tests/run.mjs'], summary: 'Entrega ajena de prueba' } });
+  assert.equal(sub.status, 409, sub.text);
+  const hb = await api('POST', `tasks/${t.id}/heartbeat`, A);
+  assert.equal(hb.status, 200, hb.text);
+  assert.equal(hb.json.locked_agent, 'tribunal-A');
+});
+
+test('Una historia con el lock caducado vuelve a la cola de claim_next_task y cambia de agente', async () => {
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.AGILEFORGE_DB_PATH);
+  db.prepare("UPDATE tasks SET priority = 'critica', created_at = '2000-01-01 00:00:00', locked_at = datetime('now', '-2 hours') WHERE id = ?").run(t.id);
+  db.close();
+  const next = await api('POST', 'tasks/next/claim', B);
+  assert.equal(next.status, 200, next.text);
+  const id = next.json.task?.id ?? next.json.id;
+  assert.equal(id, t.id, next.text);
+  assert.equal(next.json.locked_agent, 'tribunal-B');
+});
