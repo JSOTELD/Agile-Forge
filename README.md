@@ -194,7 +194,7 @@ Gemini CLI uses the same `env` block in its `settings.json` with another id (`ge
 | Token | Variable in `.env` | Allows | Used by |
 |---|---|---|---|
 | Main | `AGILEFORGE_API_TOKEN` | Everything (read and write) | Web app, Control plugin, Cursor/Codex/Gemini |
-| Read-only | `AGILEFORGE_VIEW_TOKEN` | Only `GET` on `api/index.php`, and only on `overview`, `events`, `meetings[/{id}]`, `decisions`, `tasks[/{id}]`, `tasks/next`, `memories[/{id}]`, `search`, `leases`, `standards[/{id}]`, `sprint/status`, `graph/health` and `roles/{id}/brief` (anything else, e.g. `/state`, `/skills`, `/roles`: `403`) | `vista.php`, View plugin, viewer mode of the MCP server |
+| Read-only | `AGILEFORGE_VIEW_TOKEN` | Only `GET` on `api/index.php`, and only on `overview`, `events`, `meetings[/{id}]`, `decisions`, `tasks[/{id}]`, `tasks/next`, `memories[/{id}]`, `search`, `leases`, `standards[/{id}]`, `review-queue`, `stream`, `sprint/status`, `graph/health` and `roles/{id}/brief` (anything else, e.g. `/state`, `/skills`, `/roles`: `403`) | `vista.php`, View plugin, viewer mode of the MCP server |
 
 - Both are generated automatically (by `php bin/migrate.php` or on first run) if they are empty.
 - `api/tasks.php` and any write reject the read-only token with `403`, so even if it leaks it cannot change the board.
@@ -281,6 +281,25 @@ sequenceDiagram
     PO->>DB: Reviews the evidence in the web panel (or a different agent, QA, runs review_task())
     PO->>DB: Approves and moves it to 'completada'
 ```
+
+### One worktree, one draft PR and a file guard per story
+
+Parallel agents stay out of each other's way with two scripts in `bin/` (they read the same connection as the MCP server: `AGILEFORGE_API_URL` / `AGILEFORGE_API_TOKEN` or `~/.agileforge/config.json`, plus `AGILEFORGE_AGENT_ID` / `AGILEFORGE_AGENT_KEY`):
+
+| Command | What it does |
+|---|---|
+| `npm run worktree -- create US-12 [--base main] [--dir ../wt-US-12] [--no-hook]` | Only for a story **you** claimed. Creates branch `story/us-12` in its own worktree, links it to the story (`link_git`), sets `git config --worktree agileforge.task US-12` and installs the pre-commit file guard. If the board rejects the link, the worktree and the new branch are rolled back. |
+| `npm run worktree -- pr US-12` | Pushes the branch and opens a **draft** PR with `gh`, linked to the story. |
+| `npm run worktree -- ready US-12` | Once the story is **completed** (QA approval plus, if enabled, the human sign-off sets `git_meta.pr_ready`), takes the PR out of draft. Reopening the story clears `pr_ready`. Safe to run twice. |
+| `npm run worktree -- status US-12` / `remove US-12 [--force]` | Shows the links / removes the worktree and clears `worktree_path` (the branch is kept). |
+| `npm run guard -- --install` | Pre-commit hook: blocks a commit that touches files reserved by another agent's story (`reserve_files`). |
+
+Exit codes: `0` ok, `1` error, `2` the story is not in the required state (not claimed by you, QA pending).
+
+### Live board and QA queue
+
+- `GET api/index.php/stream[?project=ID]` is a Server-Sent Events stream of the project's board events. The panel resumes with `Last-Event-ID`, closes the stream while its tab is hidden and falls back to polling every 15 s if it fails. Each connection lasts `AGILEFORGE_SSE_SECONDS` (default 25, max 55; 0 with `php -S`, which has a single worker). At most `AGILEFORGE_SSE_MAX` streams (default 8) are open at once; past that the server answers `503` with `Retry-After` so PHP workers stay free for normal requests.
+- `GET api/index.php/review-queue[?project=ID&limit=50&offset=0]` lists stories waiting for QA, oldest first, with their DoD, evidence summary, branch and PR (`pr_url`, `pr_draft`). It returns `total` and `next_offset` for paging, and `awaiting_signoff_count` for stories QA already approved that wait for the human sign-off.
 
 ### MCP tools
 

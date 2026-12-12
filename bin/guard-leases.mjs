@@ -10,8 +10,13 @@
  *   npm run guard                     comprueba lo preparado ahora
  *   npm run guard -- --install        instala el hook .git/hooks/pre-commit del repositorio actual
  *   npm run guard -- --uninstall      quita el hook (solo si lo instaló este script)
- *   npm run guard -- --task US-12     trata como propias las reservas de esa historia
+ *   npm run guard -- --task US-12     trata como propias las reservas de esa historia (solo si la tiene tomada tu agente)
  *   npm run guard -- --files a.php b.php   comprueba esos archivos en lugar de los preparados
+ *   npm run guard -- --help           muestra esta ayuda
+ *
+ * La historia propia se toma, por orden, de --task, AGILEFORGE_TASK_ID o `git config agileforge.task`
+ * (npm run worktree -- create la fija en cada worktree). El servidor solo la acepta si está tomada por
+ * el agente que llama (AGILEFORGE_AGENT_ID + AGILEFORGE_AGENT_KEY): pasar la historia de otro no salta el guard.
  *
  * Variables: AGILEFORGE_AGENT_ID / AGILEFORGE_AGENT_KEY (identidad del agente), AGILEFORGE_TASK_ID,
  * AGILEFORGE_GUARD_STRICT=1 (bloquea también si el panel no responde; por defecto solo avisa).
@@ -24,12 +29,38 @@ import { fileURLToPath } from 'node:url';
 import { loadConnection, call } from './lib/af-api.mjs';
 
 const MARK = '# agileforge-guard-leases';
-const args = process.argv.slice(2);
-const has = (f) => args.includes(f);
-const argVal = (f) => {
-  const i = args.indexOf(f);
-  return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : null;
-};
+const BATCH = 500; // máximo que acepta POST leases/check por petición
+
+/** Interpreta argv: banderas, --task <id> y --files <ruta...> (hasta la siguiente bandera). */
+export function parseArgs(argv) {
+  const out = { flags: new Set(), task: null, files: null, unknown: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--task') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('--task necesita un ID de historia');
+      out.task = argv[++i];
+    } else if (a === '--files') {
+      out.files = [];
+      while (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) out.files.push(argv[++i]);
+    } else if (['--install', '--uninstall', '--help', '-h'].includes(a)) {
+      out.flags.add(a === '-h' ? '--help' : a);
+    } else {
+      out.unknown.push(a);
+    }
+  }
+  return out;
+}
+
+const USAGE = `Guard de reservas de archivos (pre-commit)
+
+  npm run guard                          comprueba los archivos preparados (git diff --cached)
+  npm run guard -- --install             instala el hook pre-commit en este repositorio
+  npm run guard -- --uninstall           quita el hook (solo la parte del guard)
+  npm run guard -- --task US-12          tu historia (también AGILEFORGE_TASK_ID o git config agileforge.task)
+  npm run guard -- --files a.php b/      comprueba esas rutas en lugar de las preparadas
+
+Variables: AGILEFORGE_AGENT_ID, AGILEFORGE_AGENT_KEY, AGILEFORGE_GUARD_STRICT=1 (bloquea si el panel no responde).
+Saltarlo una vez: git commit --no-verify.`;
 
 function git(...a) {
   const r = spawnSync('git', a, { encoding: 'utf8' });
@@ -83,9 +114,15 @@ function uninstall() {
   return 0;
 }
 
-async function check() {
-  const explicit = has('--files') ? args.slice(args.indexOf('--files') + 1).filter((a) => !a.startsWith('--')) : null;
-  let files = explicit;
+function ownTask(opts) {
+  if (opts.task) return opts.task;
+  if (process.env.AGILEFORGE_TASK_ID) return process.env.AGILEFORGE_TASK_ID.trim() || null;
+  const r = spawnSync('git', ['config', '--get', 'agileforge.task'], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() || null : null;
+}
+
+async function check(opts) {
+  let files = opts.files;
   if (!files) {
     // Rutas relativas a la raíz del repositorio, igual que las reserva reserve_files
     files = git('diff', '--cached', '--name-only', '--diff-filter=ACMRD')
@@ -94,7 +131,6 @@ async function check() {
       .filter(Boolean);
   }
   if (files.length === 0) return 0;
-  files = files.slice(0, 500);
 
   const strict = process.env.AGILEFORGE_GUARD_STRICT === '1';
   let conn;
@@ -104,21 +140,33 @@ async function check() {
     console.error(`⚠ Guard de reservas: ${e.message}`);
     return strict ? 1 : 0;
   }
-  const taskId = argVal('--task') || process.env.AGILEFORGE_TASK_ID || null;
-  const body = { client: 'git-hook', files };
-  if (taskId) body.task_id = taskId;
-  const r = await call(conn, 'POST', 'leases/check', body);
-  if (r.status !== 200 || !r.json) {
-    console.error(`⚠ Guard de reservas: no se pudo comprobar (${r.error}).${strict ? ' Commit detenido (AGILEFORGE_GUARD_STRICT=1).' : ' Se continúa.'}`);
-    return strict ? 1 : 0;
+  const taskId = ownTask(opts);
+  const conflicts = [];
+  let released = 0;
+  let taskVerified = null;
+  // En lotes: un commit grande (merge, renombrado masivo) se comprueba entero, no solo los 500 primeros
+  for (let i = 0; i < files.length; i += BATCH) {
+    const body = { client: 'git-hook', files: files.slice(i, i + BATCH) };
+    if (taskId) body.task_id = taskId;
+    const r = await call(conn, 'POST', 'leases/check', body);
+    if (r.status !== 200 || !r.json) {
+      console.error(`⚠ Guard de reservas: no se pudo comprobar (${r.error}).${strict ? ' Commit detenido (AGILEFORGE_GUARD_STRICT=1).' : ' Se continúa.'}`);
+      return strict ? 1 : 0;
+    }
+    released += Number(r.json.released_stale || 0);
+    if (r.json.task_verified !== undefined && r.json.task_verified !== null) taskVerified = r.json.task_verified;
+    conflicts.push(...(r.json.conflicts || []));
   }
-  if (r.json.released_stale > 0) {
-    console.log(`· Se liberaron ${r.json.released_stale} reservas caducadas.`);
+  if (released > 0) {
+    console.log(`· Se liberaron ${released} reservas caducadas.`);
   }
-  if (r.json.ok) return 0;
+  if (taskId && taskVerified === false) {
+    console.log(`· La historia ${taskId} no está tomada por tu agente (AGILEFORGE_AGENT_ID): sus reservas no cuentan como tuyas.`);
+  }
+  if (conflicts.length === 0) return 0;
 
   console.error('✗ Commit detenido: estos archivos están reservados por otro agente.\n');
-  for (const c of r.json.conflicts) {
+  for (const c of conflicts) {
     const who = [c.role_key, c.agent_id].filter(Boolean).join(' / ');
     console.error(`  ${c.file}  →  ${c.task_id} (${who})${c.expires_at ? `, caduca ${c.expires_at}` : ''}`);
   }
@@ -129,9 +177,16 @@ async function check() {
 
 let code;
 try {
-  if (has('--install')) code = install();
-  else if (has('--uninstall')) code = uninstall();
-  else code = await check();
+  const opts = parseArgs(process.argv.slice(2));
+  if (opts.flags.has('--help')) {
+    console.log(USAGE);
+    code = 0;
+  } else if (opts.unknown.length) {
+    console.error(`✗ Opción desconocida: ${opts.unknown.join(' ')}\n\n${USAGE}`);
+    code = 2;
+  } else if (opts.flags.has('--install')) code = install();
+  else if (opts.flags.has('--uninstall')) code = uninstall();
+  else code = await check(opts);
 } catch (e) {
   console.error(`✗ Guard de reservas: ${e.message}`);
   code = 1;

@@ -10,7 +10,7 @@ import { registerPrompts } from './prompts.js';
 import { registerEngineTools } from './tools/engine.js';
 import { registerReadResources, registerReadTools } from './tools/read.js';
 import { registerWriteTools } from './tools/write.js';
-import { instrumentTools, ToolTracer, traceEnabled } from './tools/spans.js';
+import { flushOnExit, instrumentTools, ToolTracer, traceEnabled } from './tools/spans.js';
 import { registerUiAppResource } from './ui-app.js';
 const VERSION = '3.0.3';
 // AGILEFORGE_MODE=vista degrada este servidor a solo lectura (usa el token de vista).
@@ -20,10 +20,10 @@ if (process.argv.includes('--session-brief')) {
 }
 const client = new WriteClient(cfg);
 // Traza OTel GenAI por historia (modo control). AGILEFORGE_TRACE=0 la desactiva.
-const tracer = cfg.mode === 'control' && traceEnabled() ? new ToolTracer(client) : null;
-// Vacía los spans pendientes antes de salir (el temporizador de lote no mantiene vivo el proceso).
+const tracer = cfg.mode === 'control' && traceEnabled() ? new ToolTracer(client, process.env.AGILEFORGE_ROLE?.trim().slice(0, 60) || undefined) : null;
+// Vacía los spans pendientes al salir, al cerrarse stdin o con SIGTERM/SIGINT (el lote no mantiene vivo el proceso).
 if (tracer)
-    process.once('beforeExit', () => void tracer.flush());
+    flushOnExit(tracer);
 function createServer() {
     const server = new McpServer({ name: 'agileforge', version: VERSION });
     if (tracer)

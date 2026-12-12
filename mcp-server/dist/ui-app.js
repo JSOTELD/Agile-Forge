@@ -1,6 +1,7 @@
 /**
  * Recursos MCP App: vistas HTML autocontenidas del tablero (ui://agileforge/board),
- * de una historia con su checklist DoD, spec, presupuesto y traza (ui://agileforge/card/{id})
+ * de una historia con su checklist DoD, spec, presupuesto y traza (ui://agileforge/card/{id}),
+ * la vista de get_task que pinta su resultado (ui://agileforge/card)
  * y del acta de una reunión (ui://agileforge/meeting/{id}). Todo dato del panel pasa por esc().
  */
 import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -92,7 +93,10 @@ export function registerUiAppResource(server, c) {
     server.resource('board-ui', 'ui://agileforge/board', { mimeType: 'text/html;profile=mcp-app', description: 'Vista interactiva del tablero Kanban de AgileForge (MCP App)' }, async (uri) => {
         const [overview, leases] = await Promise.all([
             c.get('overview'),
-            c.get('leases').catch(() => ({ leases: [] })),
+            c.get('leases').catch((e) => {
+                console.error(`[agileforge] board-ui: no se pudieron leer las reservas: ${e instanceof Error ? e.message : String(e)}`);
+                return { leases: [] };
+            }),
         ]);
         return {
             contents: [{
@@ -103,6 +107,7 @@ export function registerUiAppResource(server, c) {
         };
     });
     registerUiDetailResources(server, c);
+    registerCardViewResource(server);
 }
 const APP_MIME = 'text/html;profile=mcp-app';
 const enc = encodeURIComponent;
@@ -123,18 +128,26 @@ function page(title, body) {
     return `<!doctype html><html lang="es"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${esc(title)}</title><style>${VIEW_CSS}</style></head><body>${body}</body></html>`;
 }
-/** Líneas de la DoD como checklist: "- [x] algo", "* algo" o "1. algo". */
+/**
+ * Líneas de la DoD como checklist: "- [x] algo", "* algo" o "1. algo".
+ * Los encabezados ("## Calidad", "Criterios:") agrupan y no cuentan como ítems.
+ * Autocontenida (sin referencias externas): la vista cliente la inyecta con toString().
+ */
 export function parseDod(dod) {
-    return String(dod ?? '')
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l !== '')
-        .map((l) => {
-        const m = /^(?:[-*+]|\d+[.)])?\s*(\[( |x|X)\])?\s*(.*)$/.exec(l);
-        const text = (m?.[3] ?? l).trim();
-        return { text, done: !!m?.[2] && m[2].toLowerCase() === 'x' };
-    })
-        .filter((i) => i.text !== '');
+    const items = [];
+    for (const raw of String(dod ?? '').split(/\r?\n/)) {
+        const l = raw.trim();
+        if (l === '' || /^#{1,6}(\s|$)/.test(l))
+            continue;
+        const m = /^([-*+]|\d+[.)])?\s*(\[( |x|X)\])?\s*(.*)$/.exec(l);
+        if (!m)
+            continue;
+        const text = m[4].trim();
+        if (text === '' || (!m[1] && !m[2] && text.endsWith(':')))
+            continue;
+        items.push({ text, done: !!m[3] && m[3].toLowerCase() === 'x' });
+    }
+    return items;
 }
 function budgetHtml(budget) {
     const t = budget?.task;
@@ -165,10 +178,12 @@ export function renderCardHtml(task, trace) {
        ${drift && Array.isArray(drift.issues) && drift.issues.length ? `<ul>${drift.issues.map((i) => `<li class="${i.severity === 'error' ? 'bad' : 'warn'}">${esc(i.message)}</li>`).join('')}</ul>` : ''}`
         : '<div class="empty">Sin spec. Defínela con set_task_spec para detectar deriva frente al plan y los ADR.</div>';
     const sum = trace?.summary;
-    const traceHtml = sum && Number(sum.spans) > 0
-        ? `<div class="sub">${esc(sum.spans)} spans · ${esc(sum.errors)} errores · ${esc(sum.wall_ms)} ms · ${esc(sum.input_tokens)}/${esc(sum.output_tokens)} tokens · ${esc(Number(sum.cost_usd).toFixed(4))} USD</div>
+    const traceHtml = trace?.error
+        ? `<div class="empty bad" role="alert">No se pudo leer la traza: ${esc(trace.error)}. Reabre la ficha para reintentar.</div>`
+        : sum && Number(sum.spans) > 0
+            ? `<div class="sub">${esc(sum.spans)} spans · ${esc(sum.errors)} errores · ${esc(sum.wall_ms)} ms · ${esc(sum.input_tokens)}/${esc(sum.output_tokens)} tokens · ${esc(Number(sum.cost_usd).toFixed(4))} USD</div>
        <table><thead><tr><th scope="col">Herramienta</th><th scope="col">Llamadas</th></tr></thead><tbody>${Object.entries(sum.tools || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`
-        : '<div class="empty">Sin traza todavía: el servidor MCP registra los spans al usar herramientas con task_id.</div>';
+            : '<div class="empty">Sin traza todavía: el servidor MCP registra los spans al usar herramientas con task_id.</div>';
     const git = task?.git_meta || {};
     const gitBadges = [git.branch && `<span class="b">⎇ ${esc(git.branch)}</span>`, git.pr_url && `<span class="b ${git.pr_ready ? 'ok' : ''}">PR ${git.pr_draft ? 'borrador' : git.pr_ready ? 'lista' : ''}</span>`].filter(Boolean).join('');
     const blocked = Array.isArray(task?.blocked_by) && task.blocked_by.length ? `<span class="b bad">bloqueada por ${esc(task.blocked_by.join(', '))}</span>` : '';
@@ -204,8 +219,10 @@ export function registerUiDetailResources(server, c) {
         },
     }), { mimeType: APP_MIME, description: 'Ficha de una historia: checklist DoD, spec y deriva, presupuesto y traza del agente (MCP App)' }, async (uri, v) => {
         const id = enc(String(v.id));
-        const [task, trace] = await Promise.all([c.get(`tasks/${id}`), c.get(`tasks/${id}/trace`).catch(() => null)]);
-        return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardHtml(task, trace) }] };
+        const res = await c.get(`tasks/${id}`);
+        // La traza es opcional para la ficha: si falla se muestra el motivo en su sección en lugar de ocultarlo.
+        const trace = await c.get(`tasks/${id}/trace`).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+        return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardHtml(res?.task ?? res, trace) }] };
     });
     server.resource('meeting-ui', new ResourceTemplate('ui://agileforge/meeting/{id}', {
         list: async () => {
@@ -217,4 +234,161 @@ export function registerUiDetailResources(server, c) {
         const res = await c.get(`meetings/${enc(String(v.id))}`);
         return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderMeetingHtml(res?.meeting ?? res) }] };
     });
+}
+/** URI fijo de la vista de ficha que get_task declara en _meta.ui.resourceUri (spec MCP Apps 2026-01-26). */
+export const CARD_VIEW_URI = 'ui://agileforge/card';
+export const MCP_APP_PROTOCOL = '2026-01-26';
+/**
+ * Lógica de la vista de ficha dentro del iframe del host. Habla JSON-RPC 2.0 por postMessage:
+ * ui/initialize → ui/notifications/initialized, y pinta el structuredContent de cada
+ * ui/notifications/tool-result. Construye el DOM con textContent (nunca innerHTML).
+ * Autocontenida: se inyecta con toString(), así que no puede usar nada de fuera de su cuerpo.
+ */
+export function cardViewMain(win, doc, parseDodFn, protocolVersion) {
+    const root = doc.getElementById('app');
+    let nextId = 1;
+    const pending = {};
+    const send = (msg) => win.parent.postMessage(msg, '*');
+    const notify = (method, params = {}) => send({ jsonrpc: '2.0', method, params });
+    const request = (method, params) => new Promise((res, rej) => {
+        const id = nextId++;
+        pending[id] = { res, rej };
+        send({ jsonrpc: '2.0', id, method, params });
+    });
+    const el = (tag, cls, text) => {
+        const n = doc.createElement(tag);
+        if (cls)
+            n.className = cls;
+        if (text !== undefined && text !== null)
+            n.textContent = String(text);
+        return n;
+    };
+    const resize = () => notify('ui/notifications/size-changed', { height: doc.documentElement.scrollHeight });
+    const show = (...nodes) => { root.replaceChildren(...nodes); resize(); };
+    const message = (text, cls = 'empty', role = 'status') => { const n = el('div', cls, text); n.setAttribute('role', role); return n; };
+    const section = (title, body) => { const s = el('section', 'box'); s.appendChild(body); const w = el('div'); w.appendChild(el('h2', '', title)); w.appendChild(s); return w; };
+    function render(task) {
+        const done = task.status === 'completada';
+        const header = el('header');
+        header.appendChild(el('h1', '', `${task.id} · ${task.title}`));
+        const badges = el('div', 'sub');
+        for (const b of [task.status, task.assigned_to, task.story_points != null ? `${task.story_points} pts` : null])
+            if (b)
+                badges.appendChild(el('span', 'b', b));
+        if (Array.isArray(task.blocked_by) && task.blocked_by.length)
+            badges.appendChild(el('span', 'b bad', `bloqueada por ${task.blocked_by.join(', ')}`));
+        const git = task.git_meta || {};
+        if (git.branch)
+            badges.appendChild(el('span', 'b', `⎇ ${git.branch}`));
+        if (git.pr_url)
+            badges.appendChild(el('span', git.pr_ready ? 'b ok' : 'b', git.pr_draft ? 'PR borrador' : git.pr_ready ? 'PR lista' : 'PR'));
+        header.appendChild(badges);
+        const dod = parseDodFn(task.dod);
+        let dodBody;
+        if (dod.length) {
+            dodBody = el('ul', 'check');
+            for (const i of dod) {
+                const ok = i.done || done;
+                const li = el('li');
+                const mark = el('span', ok ? 'mark ok' : 'mark', ok ? '✓' : '○');
+                mark.setAttribute('aria-hidden', 'true');
+                li.appendChild(mark);
+                li.appendChild(el('span', '', i.text));
+                li.appendChild(el('span', 'vh', ok ? ' (cumplido)' : ' (pendiente)'));
+                dodBody.appendChild(li);
+            }
+        }
+        else {
+            dodBody = message('La historia no tiene DoD. Añádela antes de pasar a revisión.');
+        }
+        const okCount = dod.filter((i) => i.done || done).length;
+        const t = task.budget && task.budget.task;
+        let budgetBody;
+        if (t && Number(t.budget_usd) > 0) {
+            const pct = Math.min(100, Math.round(Number(t.ratio || 0) * 100));
+            budgetBody = el('div');
+            budgetBody.appendChild(el('div', `sub ${t.state === 'exceeded' ? 'bad' : t.state === 'warning' ? 'warn' : 'ok'}`, `${t.state}: ${Number(t.spent_usd).toFixed(4)} de ${Number(t.budget_usd).toFixed(2)} USD (${pct} %)`));
+            const bar = el('div', 'bar');
+            bar.setAttribute('role', 'progressbar');
+            bar.setAttribute('aria-valuemin', '0');
+            bar.setAttribute('aria-valuemax', '100');
+            bar.setAttribute('aria-valuenow', String(pct));
+            bar.setAttribute('aria-label', 'Presupuesto consumido');
+            const fill = el('span');
+            fill.style.width = `${pct}%`;
+            bar.appendChild(fill);
+            budgetBody.appendChild(bar);
+        }
+        else {
+            budgetBody = message('Sin presupuesto. Fíjalo con set_task_budget.');
+        }
+        const drift = task.spec_drift;
+        let specBody;
+        if (task.spec) {
+            specBody = el('div');
+            specBody.appendChild(el('div', drift && !drift.ok ? 'sub bad' : 'sub', `v${task.spec.version} · ${drift ? (drift.ok ? 'sin deriva' : `${drift.errors} problemas de deriva`) : 'sin comprobar'}`));
+            if (drift && Array.isArray(drift.issues) && drift.issues.length) {
+                const ul = el('ul');
+                for (const i of drift.issues)
+                    ul.appendChild(el('li', i.severity === 'error' ? 'bad' : 'warn', i.message));
+                specBody.appendChild(ul);
+            }
+        }
+        else {
+            specBody = message('Sin spec. Defínela con set_task_spec para detectar deriva.');
+        }
+        const main = el('main');
+        main.appendChild(section(`Definition of Done${dod.length ? ` (${okCount}/${dod.length})` : ''}`, dodBody));
+        main.appendChild(section('Presupuesto', budgetBody));
+        main.appendChild(section('Spec', specBody));
+        show(header, main);
+    }
+    win.addEventListener('message', (ev) => {
+        if (ev.source !== win.parent)
+            return;
+        const m = ev.data;
+        if (!m || m.jsonrpc !== '2.0')
+            return;
+        if (m.method === undefined && m.id !== undefined && pending[m.id]) {
+            const p = pending[m.id];
+            delete pending[m.id];
+            if (m.error)
+                p.rej(new Error(m.error.message || 'error del host'));
+            else
+                p.res(m.result);
+            return;
+        }
+        if (m.method === 'ui/notifications/tool-result') {
+            const r = m.params || {};
+            const task = r.structuredContent && r.structuredContent.task;
+            if (r.isError) {
+                const txt = Array.isArray(r.content) && r.content[0] && r.content[0].text;
+                show(message(`No se pudo cargar la historia: ${txt || 'error desconocido'}. Vuelve a pedir get_task.`, 'empty bad', 'alert'));
+            }
+            else if (task) {
+                render(task);
+            }
+            else {
+                show(message('La respuesta no trae ninguna historia. Pide get_task con un task_id existente.'));
+            }
+        }
+        else if (m.method === 'ui/notifications/tool-cancelled') {
+            show(message('La consulta se canceló. Vuelve a pedir get_task para ver la ficha.'));
+        }
+        else if (m.method === 'ui/resource-teardown' && m.id !== undefined) {
+            send({ jsonrpc: '2.0', id: m.id, result: {} });
+        }
+    });
+    show(message('Cargando la historia…'));
+    request('ui/initialize', { appInfo: { name: 'agileforge-card', version: '1.0.0' }, appCapabilities: {}, protocolVersion })
+        .then(() => notify('ui/notifications/initialized'))
+        .catch((e) => show(message(`El host no aceptó la vista: ${e.message}`, 'empty bad', 'alert')));
+}
+/** HTML estático de la vista de ficha: CSS común + el script anterior, sin datos del panel. */
+export function renderCardViewHtml() {
+    const script = `(${cardViewMain.toString()})(window, document, (${parseDod.toString()}), ${JSON.stringify(MCP_APP_PROTOCOL)});`;
+    return page('Ficha — AgileForge', `<div id="app" aria-live="polite"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script>`);
+}
+export function registerCardViewResource(server) {
+    server.resource('card-view', CARD_VIEW_URI, { mimeType: APP_MIME, description: 'Vista MCP App de get_task: pinta la ficha (DoD, presupuesto, spec y deriva) desde el resultado de la herramienta' }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardViewHtml() }] }));
 }

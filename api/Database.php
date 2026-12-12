@@ -439,6 +439,16 @@ SQL;
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )");
         $pdo->exec("CREATE INDEX IF NOT EXISTS idx_agent_spans_task ON agent_spans(task_id, id)");
+        // El proyecto se guarda con el span (el de la historia, no el que declare el agente) para que la traza
+        // nunca se lea desde otro proyecto. (trace_id, span_id) es único: el span raíz invoke_agent se reenvía
+        // con su fin actualizado y se sobrescribe en lugar de duplicarse.
+        self::addColumnIfMissing($pdo, 'agent_spans', 'project_id', 'TEXT');
+        if (!$pdo->query("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'ux_agent_spans_span'")->fetchColumn()) {
+            $pdo->exec("DELETE FROM agent_spans WHERE id NOT IN (SELECT MIN(id) FROM agent_spans GROUP BY trace_id, span_id)");
+            $pdo->exec("CREATE UNIQUE INDEX ux_agent_spans_span ON agent_spans(trace_id, span_id)");
+        }
+        // Spans de historias que ya no existen (borradas antes de que el borrado limpiara sus spans).
+        $pdo->exec("DELETE FROM agent_spans WHERE task_id IS NULL OR task_id NOT IN (SELECT id FROM tasks)");
         self::backfillSprintEnds($pdo);
         self::repairBoardData($pdo);
         self::seedPackRoles($pdo);

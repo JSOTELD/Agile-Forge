@@ -283,6 +283,24 @@ class BoardService
                 }
             }
         }
+        if ($dependsOn) {
+            // Una dependencia inexistente o de otro proyecto dejaría la historia bloqueada para siempre
+            $ph = implode(',', array_fill(0, count($dependsOn), '?'));
+            $st = $this->pdo->prepare("SELECT id, project_id FROM tasks WHERE id IN ({$ph})");
+            $st->execute($dependsOn);
+            $found = [];
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $found[(string)$r['id']] = (string)$r['project_id'];
+            }
+            foreach ($dependsOn as $d) {
+                if (!isset($found[$d])) {
+                    throw new InvalidArgumentException("La dependencia '{$d}' no existe");
+                }
+                if ($found[$d] !== $projectId) {
+                    throw new InvalidArgumentException("La dependencia '{$d}' es del proyecto '{$found[$d]}', no de '{$projectId}'");
+                }
+            }
+        }
         $dependsOnJson = $dependsOn ? json_encode($dependsOn, JSON_UNESCAPED_UNICODE) : null;
         // Complejidad 1-10: la del PRD si viene; si no, estimada de puntos, dependencias y texto
         $complexity = Repository::cleanComplexity($in['complexity'] ?? null)
@@ -490,6 +508,7 @@ class BoardService
         Database::transaction(function (PDO $pdo) use ($id) {
             $pdo->prepare("DELETE FROM comments WHERE task_id = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM task_events WHERE task_id = ?")->execute([$id]);
+            $pdo->prepare("DELETE FROM agent_spans WHERE task_id = ?")->execute([$id]);
             $pdo->prepare("DELETE FROM tasks WHERE id = ?")->execute([$id]);
         });
     }

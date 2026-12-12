@@ -1089,6 +1089,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!boardLive || boardPending) refreshBoard();
     }, 15000);
     connectBoardStream({
+        project: () => appData.current_project?.id || appData.active_project || '',
         onStatus: (live) => {
             boardLive = live;
             document.documentElement.dataset.boardLive = live ? '1' : '0';

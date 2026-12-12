@@ -391,6 +391,20 @@ class TaskController
             ];
         }
 
+        // Spec ligada a ADR: con deriva (ADR derogada o spec cambiada tras aprobar el plan) no se entrega,
+        // salvo que el agente la reconozca de forma explícita y razonada; el reconocimiento viaja en la evidencia para QA.
+        $drift = $this->repo->specDrift($id);
+        if ($drift !== null && !$drift['ok']) {
+            $ack = trim((string)($evidence['acknowledge_drift'] ?? ''));
+            if (mb_strlen($ack) < 20) {
+                Bootstrap::fail('La spec de la historia tiene deriva: corrígela (set_task_spec / submit_plan) o reconócela con evidence.acknowledge_drift (motivo de al menos 20 caracteres).', 409, ['reason' => 'spec_drift', 'spec_drift' => $drift]);
+            }
+            $evidence['acknowledge_drift'] = mb_substr($ack, 0, 2000);
+            $evidence['spec_drift'] = $drift;
+        } else {
+            unset($evidence['acknowledge_drift']);
+        }
+
         // Generar sello de procedencia de autoría (AI Attribution & IP Provenance)
         $provHash = hash('sha256', "{$id}|{$roleKey}|" . microtime(true) . '|' . json_encode($evidence));
         $evidence['provenance'] = [
@@ -431,7 +445,8 @@ class TaskController
 
             $pdo->prepare("UPDATE tasks SET status = 'revision', review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 ->execute([json_encode($evidence, JSON_UNESCAPED_UNICODE), $id]);
-            $pdo->prepare("DELETE FROM file_leases WHERE task_id = ?")->execute([$id]);
+            // Las reservas de archivos siguen vivas en revisión: si QA pide cambios el mismo agente retoma el código
+            // sin que otro lo haya tocado. Se liberan al completarse o volver a backlog (o por caducidad).
 
             $this->repo->recordEvent($id, $roleKey, 'submitted_for_review', $evidence, 'mcp');
             $this->repo->fireColumnTriggers($pdo, $id, 'revision', $roleKey, $client);

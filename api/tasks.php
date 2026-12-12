@@ -338,14 +338,15 @@ if ($method === 'POST') {
             if (!is_numeric($rawBudget) || (float)$rawBudget < 0 || (float)$rawBudget > 100000) {
                 Bootstrap::fail('El presupuesto debe ser un número entre 0 y 100000 USD (0 = sin límite).', 422);
             }
-            $budget = round((float)$rawBudget, 2);
-            $sprint = $sprintId !== '' ? $repo->getSprint($sprintId) : $repo->getActiveSprint();
-            if (!$sprint) {
+            $budgetSprint = $sprintId !== '' ? $repo->getSprint($sprintId) : $repo->getActiveSprint();
+            if (!$budgetSprint) {
                 Bootstrap::fail('Sprint no encontrado', 404);
             }
-            Database::getPdo()->prepare("UPDATE sprints SET budget_usd = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-                ->execute([$budget, $sprint['id']]);
-            Bootstrap::jsonResponse(['success' => true, 'sprint_id' => $sprint['id'], 'budget_usd' => $budget]);
+            $resBudget = $repo->setSprintBudget((string)$budgetSprint['id'], (string)($budgetSprint['project_id'] ?? 'default'), (float)$rawBudget, Bootstrap::isWebClient() ? 'web' : (string)($input['client'] ?? 'api'));
+            if (!$resBudget['success']) {
+                Bootstrap::fail($resBudget['error'], (int)($resBudget['code'] ?? 422), array_intersect_key($resBudget, array_flip(['reason'])));
+            }
+            Bootstrap::jsonResponse($resBudget);
             break;
 
         // Memoria Nodular de Agentes

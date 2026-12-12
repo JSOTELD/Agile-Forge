@@ -99,6 +99,10 @@ if ($res === 'sprint') {
     if (($segments[1] ?? '') === 'start' && $method === 'POST') {
         $sprintCtrl->start(Bootstrap::requireJsonBody());
     }
+    if (($segments[1] ?? '') === 'budget' && $method === 'POST') {
+        $input = Bootstrap::requireJsonBody();
+        $taskCtrl->setSprintBudget($input, (string)($input['client'] ?? 'mcp'));
+    }
 }
 
 if ($res === 'graph') {
@@ -213,6 +217,9 @@ if ($res === 'tasks') {
         } elseif ($subAction === 'spec' && $method === 'POST') {
             $input = Bootstrap::requireJsonBody();
             $taskCtrl->setSpec($taskId, $input, (string)($input['client'] ?? 'mcp'));
+        } elseif ($subAction === 'spec-task' && $method === 'POST') {
+            $input = Bootstrap::requireJsonBody();
+            $taskCtrl->setSpecTaskDone($taskId, $input, (string)($input['client'] ?? 'mcp'));
         } elseif ($subAction === 'trace' && $method === 'GET') {
             $taskCtrl->trace($taskId);
         } elseif ($subAction === 'git' && $method === 'POST') {

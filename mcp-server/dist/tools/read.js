@@ -2,6 +2,7 @@ import { ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { toolsetEnabled } from '../config.js';
 import { READ_ONLY, ok, run } from './util.js';
+import { CARD_VIEW_URI } from '../ui-app.js';
 export const PRIORITIES = ['critica', 'alta', 'media', 'baja'];
 export const STATUSES = ['backlog', 'en_progreso', 'revision', 'completada'];
 export const SEARCH_SCOPES = ['all', 'tasks', 'memories', 'decisions', 'meetings'];
@@ -54,6 +55,8 @@ export function registerReadTools(server, c) {
             description: 'Detalle de una historia: criterios, DoD, dependencias, handoff, comentarios y eventos.',
             inputSchema: { task_id: z.string().max(20000).describe('Ej. US-101') },
             annotations: READ_ONLY,
+            // Hosts con MCP Apps pintan la ficha con la vista ui://agileforge/card; el resto recibe el JSON de siempre.
+            _meta: { ui: { resourceUri: CARD_VIEW_URI } },
         }, (a) => run(() => c.get(`tasks/${encodeURIComponent(a.task_id)}`)));
         server.registerTool('get_next_task', {
             description: 'Devuelve la siguiente historia en backlog sin dependencias bloqueantes (ordenada por prioridad y antigüedad) y el conteo de bloqueadas.',
@@ -102,7 +105,7 @@ export function registerReadTools(server, c) {
             annotations: READ_ONLY,
         }, (a) => run(() => c.get(`roles/${encodeURIComponent(a.role_id)}/brief`)));
         server.registerTool('export_agents', {
-            description: 'Exporta el equipo como AGENTS.md, Agent Skills (.agents/skills/*/SKILL.md) y Agent Cards A2A (.well-known/agents/*.json). Devuelve los archivos; escribirlos es decisión del agente.',
+            description: 'Exporta el equipo como AGENTS.md, Agent Skills (.agents/skills/*/SKILL.md) y una Agent Card A2A de descubrimiento (.well-known/agent-card.json). Devuelve los archivos; escribirlos es decisión del agente.',
             inputSchema: {
                 project: z.string().max(200).optional(),
                 paths_only: z.boolean().default(false).describe('true = solo las rutas, sin contenido'),

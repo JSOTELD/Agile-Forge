@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace AgileForge\Controllers;
 
 use AgileForge\Bootstrap;
+use AgileForge\Database;
 
 trait TaskInnovationEndpoints
 {
@@ -60,6 +61,11 @@ trait TaskInnovationEndpoints
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 404);
         }
+        // El agent_id de otro agente no se revela (mismo criterio que list_file_leases)
+        foreach ($res['conflicts'] as &$c) {
+            $c['agent_id'] = Bootstrap::visibleAgent($c['agent_id']);
+        }
+        unset($c);
         Bootstrap::jsonResponse(['success' => true] + $res);
     }
 
@@ -73,7 +79,25 @@ trait TaskInnovationEndpoints
         }
         $res = $this->repo->setTaskBudget($id, (float)$raw, self::optionalString($input, 'role_key', 60), $client);
         if (!$res['success']) {
-            Bootstrap::fail($res['error'], (int)($res['code'] ?? 422));
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 422), array_intersect_key($res, array_flip(['reason'])));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
+    /** POST sprint/budget — presupuesto del sprint activo del proyecto activo (un agente solo puede apretarlo). */
+    public function setSprintBudget(array $input, string $client): void
+    {
+        $raw = $input['budget_usd'] ?? null;
+        if (!is_int($raw) && !is_float($raw) && !(is_string($raw) && is_numeric($raw))) {
+            Bootstrap::fail('budget_usd debe ser un número (0 = sin límite)', 422);
+        }
+        $project = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+        if ($client === 'web' && isset($input['project']) && is_string($input['project']) && $input['project'] !== '') {
+            $project = $input['project'];
+        }
+        $res = $this->repo->setSprintBudget(self::optionalString($input, 'sprint_id', 80), $project, (float)$raw, $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 422), array_intersect_key($res, array_flip(['reason'])));
         }
         Bootstrap::jsonResponse($res);
     }
@@ -89,13 +113,26 @@ trait TaskInnovationEndpoints
         Bootstrap::jsonResponse($res);
     }
 
+    /** POST tasks/{id}/spec-task — marca o desmarca una subtarea de la spec ({index, done}). */
+    public function setSpecTaskDone(string $id, array $input, string $client): void
+    {
+        $this->requireTaskInActiveProject($id, $client);
+        $index = $input['index'] ?? null;
+        if (!is_int($index) || $index < 0 || $index > 49 || !is_bool($input['done'] ?? null)) {
+            Bootstrap::fail('index (entero 0-49) y done (booleano) son obligatorios', 422);
+        }
+        $res = $this->repo->setSpecTaskDone($id, $index, $input['done'], self::optionalString($input, 'role_key', 60), $client);
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 422));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
     /** GET tasks/{id}/trace — traza OTLP/JSON y resumen de herramientas, errores, duración y coste. */
     public function trace(string $id): void
     {
-        if (!$this->repo->getTask($id)) {
-            Bootstrap::fail('Historia de usuario no encontrada', 404);
-        }
-        Bootstrap::jsonResponse(['success' => true, 'task_id' => $id] + $this->repo->getTrace($id), 200, false);
+        $task = $this->requireTaskInActiveProject($id, Bootstrap::isWebClient() ? 'web' : 'mcp');
+        Bootstrap::jsonResponse(['success' => true, 'task_id' => $id] + $this->repo->getTrace($id, (string)($task['project_id'] ?: 'default')), 200, false);
     }
 
     /** POST spans — registra spans de llamadas a herramientas de un agente. */
@@ -106,18 +143,25 @@ trait TaskInnovationEndpoints
         if (!is_array($spans) || ($spans !== [] && array_keys($spans) !== range(0, count($spans) - 1))) {
             Bootstrap::fail('spans debe ser una lista', 422);
         }
-        $res = $this->repo->recordSpans($spans, self::optionalString($input, 'role_key', 60), Bootstrap::agentId());
+        // Los agentes solo trazan historias del proyecto activo; el panel web puede registrar en cualquiera.
+        $project = Bootstrap::isWebClient() ? null : (string)($this->repo->getActiveProject()['id'] ?? 'default');
+        $res = $this->repo->recordSpans($spans, self::optionalString($input, 'role_key', 60), Bootstrap::agentId(), $project);
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 422));
         }
         Bootstrap::jsonResponse($res, 201);
     }
 
-    /** GET review-queue — historias en revisión, la más antigua primero. */
+    /** GET review-queue — historias en revisión, la más antigua primero (?limit=1-100, ?offset). */
     public function reviewQueue(array $query): void
     {
+        $limit = isset($query['limit']) && ctype_digit((string)$query['limit']) ? (int)$query['limit'] : 50;
+        $offset = isset($query['offset']) && ctype_digit((string)$query['offset']) ? (int)$query['offset'] : 0;
+        if ($limit < 1 || $limit > 100 || $offset > 100000) {
+            Bootstrap::fail('limit debe estar entre 1 y 100 y offset ser un entero no negativo', 422);
+        }
         try {
-            $res = $this->repo->reviewQueue(isset($query['project']) && $query['project'] !== '' ? (string)$query['project'] : null);
+            $res = $this->repo->reviewQueue(isset($query['project']) && $query['project'] !== '' ? (string)$query['project'] : null, $limit, $offset);
         } catch (\InvalidArgumentException $e) {
             Bootstrap::fail($e->getMessage(), 404);
         }
@@ -132,7 +176,9 @@ trait TaskInnovationEndpoints
         if (!preg_match('/^[A-Za-z0-9.\-]+(:\d{1,5})?$|^\[[0-9a-fA-F:]+\](:\d{1,5})?$/', $host)) {
             $host = 'localhost';
         }
-        $base = $scheme . '://' . $host . rtrim(str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/index.php'))), '/');
+        // SCRIPT_NAME es …/api/index.php: la raíz de la app es el padre de /api (evita rutas /api/api).
+        $apiDir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/index.php')));
+        $base = $scheme . '://' . $host . rtrim(str_replace('\\', '/', dirname($apiDir)), '/');
         try {
             $res = $this->repo->exportAgents(isset($query['project']) && $query['project'] !== '' ? (string)$query['project'] : null, $base);
         } catch (\InvalidArgumentException $e) {
@@ -161,6 +207,13 @@ trait TaskInnovationEndpoints
         }
         $env = getenv('AGILEFORGE_SSE_SECONDS');
         $seconds = $env !== false && ctype_digit($env) ? min(55, (int)$env) : (PHP_SAPI === 'cli-server' ? 0 : 25);
+        // Cada stream ocupa un worker de PHP: como mucho AGILEFORGE_SSE_MAX a la vez (por defecto 8).
+        // El hueco es un flock que el sistema libera solo al terminar el proceso, aunque muera.
+        $slot = $seconds > 0 ? self::acquireStreamSlot() : true;
+        if ($slot === false) {
+            header('Retry-After: 15');
+            Bootstrap::fail('Demasiados streams en vivo abiertos; el panel seguirá con refresco periódico.', 503);
+        }
 
         if (function_exists('session_write_close')) {
             session_write_close();
@@ -187,6 +240,33 @@ trait TaskInnovationEndpoints
             }
             usleep(1000000);
         } while (true);
+        if (is_resource($slot)) {
+            flock($slot, LOCK_UN);
+            fclose($slot);
+        }
         exit;
+    }
+
+    /** @return resource|false Un hueco libre de stream (flock no bloqueante) o false si están todos ocupados. */
+    private static function acquireStreamSlot()
+    {
+        $env = getenv('AGILEFORGE_SSE_MAX');
+        $max = $env !== false && ctype_digit($env) ? max(1, min(64, (int)$env)) : 8;
+        $dir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'agileforge-sse-' . substr(sha1(Database::getDbPath()), 0, 12);
+        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+            error_log("AgileForge SSE: no se pudo crear {$dir}; se sirve el stream sin límite");
+            return true;
+        }
+        for ($i = 0; $i < $max; $i++) {
+            $fh = fopen($dir . DIRECTORY_SEPARATOR . "slot-{$i}.lock", 'c');
+            if ($fh === false) {
+                continue;
+            }
+            if (flock($fh, LOCK_EX | LOCK_NB)) {
+                return $fh;
+            }
+            fclose($fh);
+        }
+        return false;
     }
 }

@@ -606,9 +606,9 @@ trait RepositoryCoordination
     }
 
     /** Vincula metadatos Git/GitHub (rama, worktree, PR, issue, commit) a una historia. */
-    public function linkGitMeta(string $id, array $gitMeta, ?string $roleKey = null, string $client = 'mcp'): array
+    public function linkGitMeta(string $id, array $gitMeta, ?string $roleKey = null, string $client = 'mcp', array $clear = []): array
     {
-        return Database::transaction(function (PDO $pdo) use ($id, $gitMeta, $roleKey, $client) {
+        return Database::transaction(function (PDO $pdo) use ($id, $gitMeta, $roleKey, $client, $clear) {
             $stmt = $pdo->prepare("SELECT id, git_meta_json FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $task = $stmt->fetch();
@@ -618,12 +618,15 @@ trait RepositoryCoordination
             }
             $existing = json_decode((string)($task['git_meta_json'] ?? ''), true) ?: [];
             $merged = array_merge($existing, $gitMeta);
+            foreach ($clear as $k) {
+                unset($merged[$k]);
+            }
             $merged['updated_at'] = gmdate('Y-m-d\TH:i:s\Z');
 
             $pdo->prepare("UPDATE tasks SET git_meta_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 ->execute([json_encode($merged, JSON_UNESCAPED_UNICODE), $id]);
             $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, 'git_linked', ?)")
-                ->execute([$id, $roleKey, $client, json_encode($gitMeta, JSON_UNESCAPED_UNICODE)]);
+                ->execute([$id, $roleKey, $client, json_encode($clear === [] ? $gitMeta : $gitMeta + ['cleared' => $clear], JSON_UNESCAPED_UNICODE)]);
             return ['success' => true, 'task_id' => $id, 'git_meta' => $merged];
         });
     }
@@ -641,8 +644,16 @@ trait RepositoryCoordination
         $cost = max(0.0, (float)($u['estimated_cost_usd'] ?? 0.0));
         $source = trim((string)($u['context_source'] ?? 'mcp')) ?: 'mcp';
 
-        $activeProj = $this->getActiveProject();
-        $pid = (string)($activeProj['id'] ?? 'default');
+        $pid = null;
+        if ($taskId !== null) {
+            $tp = $this->db->prepare("SELECT COALESCE(NULLIF(project_id, ''), 'default') FROM tasks WHERE id = ?");
+            $tp->execute([$taskId]);
+            $found = $tp->fetchColumn();
+            $pid = $found === false ? null : (string)$found;
+        }
+        if ($pid === null) {
+            $pid = (string)($this->getActiveProject()['id'] ?? 'default');
+        }
         $spStmt = $this->db->prepare("SELECT id FROM sprints WHERE project_id = ? AND status = 'active' ORDER BY number DESC LIMIT 1");
         $spStmt->execute([$pid]);
         $sprintId = (string)($spStmt->fetchColumn() ?: 'default');

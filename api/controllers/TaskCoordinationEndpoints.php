@@ -81,7 +81,7 @@ trait TaskCoordinationEndpoints
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
         }
-        Bootstrap::jsonResponse($res);
+        Bootstrap::jsonResponse($res + $this->budgetSignal($id));
     }
 
     /** Registra un traspaso estructurado (handoff) entre roles o sesiones. */
@@ -329,11 +329,27 @@ trait TaskCoordinationEndpoints
                 $meta[$k] = $val;
             }
         }
-        if (empty($meta) || array_keys($meta) === ['pr_draft']) {
+        // clear: quita campos (p. ej. worktree_path al borrar el worktree) sin tocar el resto de git_meta
+        $clear = [];
+        if (array_key_exists('clear', $input) && $input['clear'] !== null) {
+            if (!is_array($input['clear'])) {
+                Bootstrap::fail('clear debe ser una lista de campos git', 422);
+            }
+            foreach ($input['clear'] as $k) {
+                if (!is_string($k) || !in_array($k, $allowed, true)) {
+                    Bootstrap::fail('clear solo admite: ' . implode(', ', $allowed), 422);
+                }
+                if (array_key_exists($k, $meta)) {
+                    Bootstrap::fail("{$k} no puede fijarse y borrarse a la vez", 422);
+                }
+                $clear[] = $k;
+            }
+        }
+        if ($clear === [] && (empty($meta) || array_keys($meta) === ['pr_draft'])) {
             Bootstrap::fail('Debes indicar al menos un campo git: branch, worktree_path, pr_url, issue_url, issue_number o commit_sha', 422);
         }
         $roleKey = isset($input['role_key']) && is_string($input['role_key']) && trim($input['role_key']) !== '' ? trim($input['role_key']) : null;
-        $res = $this->repo->linkGitMeta($id, $meta, $roleKey, $client);
+        $res = $this->repo->linkGitMeta($id, $meta, $roleKey, $client, array_values(array_unique($clear)));
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 404));
         }
@@ -391,6 +407,9 @@ trait TaskCoordinationEndpoints
                     }
                     $item['depends_on'] = $resolved;
                 }
+                if (!empty($input['project_id']) && empty($item['project_id'])) {
+                    $item['project_id'] = (string)$input['project_id'];
+                }
                 $task = $this->board->createTask($item, $client, isset($input['created_by']) ? (string)$input['created_by'] : null);
                 $indexToId[$idx] = $task['id'];
                 $created[] = [
@@ -410,14 +429,32 @@ trait TaskCoordinationEndpoints
             Bootstrap::fail($e->getMessage(), $code);
         }
 
-        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created, 'graph' => self::dependencyGraph($created)], 201);
+        // Dependencias externas al lote: las ya completadas no retrasan la oleada (no bloquean nada)
+        $batchIds = array_column($created, 'id');
+        $external = [];
+        foreach ($created as $t) {
+            foreach ($t['depends_on'] as $dep) {
+                if (!in_array($dep, $batchIds, true)) {
+                    $external[$dep] = true;
+                }
+            }
+        }
+        $doneExternal = [];
+        foreach (array_keys($external) as $dep) {
+            $ext = $this->repo->getTask((string)$dep);
+            if ($ext && ($ext['status'] ?? '') === 'completada') {
+                $doneExternal[] = (string)$dep;
+            }
+        }
+
+        Bootstrap::jsonResponse(['success' => true, 'count' => count($created), 'tasks' => $created, 'graph' => self::dependencyGraph($created, $doneExternal)], 201);
     }
 
     /**
      * Grafo de dependencias del lote: aristas dep -> historia y oleadas (nivel topológico). Las historias de una
      * misma oleada pueden hacerse en paralelo; al completar una, las de la siguiente se desbloquean solas.
      */
-    private static function dependencyGraph(array $created): array
+    private static function dependencyGraph(array $created, array $doneExternal = []): array
     {
         $level = [];
         $edges = [];
@@ -425,6 +462,10 @@ trait TaskCoordinationEndpoints
             $lvl = 0;
             foreach ($t['depends_on'] as $dep) {
                 $edges[] = ['from' => $dep, 'to' => $t['id']];
+                if (in_array($dep, $doneExternal, true)) {
+                    continue;
+                }
+                // Externa pendiente: cuenta como una oleada previa (hay que esperarla)
                 $lvl = max($lvl, isset($level[$dep]) ? $level[$dep] + 1 : 1);
             }
             $level[$t['id']] = $lvl;
@@ -445,6 +486,24 @@ trait TaskCoordinationEndpoints
             Bootstrap::fail('model es obligatorio para registrar telemetría de uso', 422);
         }
         $record = $this->repo->recordExternalUsage($input);
-        Bootstrap::jsonResponse(['success' => true, 'usage' => $record], 201);
+        $taskId = $record['task_id'] ?? null;
+        Bootstrap::jsonResponse(['success' => true, 'usage' => $record] + ($taskId !== null ? $this->budgetSignal((string)$taskId) : []), 201);
+    }
+
+    /**
+     * Señal de presupuesto para respuestas de agente: budget_warning (>= 80 %) o budget_exceeded (>= 100 %),
+     * con el mensaje que el agente debe leer. Vacío si la historia no tiene presupuesto o va holgada.
+     */
+    private function budgetSignal(string $taskId): array
+    {
+        $b = $this->repo->budgetStatus($taskId);
+        if ($b === null || !in_array($b['state'], ['warning', 'exceeded'], true)) {
+            return [];
+        }
+        $msg = implode(' ', $b['messages']);
+        if ($b['state'] === 'exceeded') {
+            return ['budget_exceeded' => true, 'budget_warning' => $msg . ' Termina o entrega lo hecho y pide a un humano que amplíe el presupuesto.', 'budget' => $b];
+        }
+        return ['budget_exceeded' => false, 'budget_warning' => $msg, 'budget' => $b];
     }
 }

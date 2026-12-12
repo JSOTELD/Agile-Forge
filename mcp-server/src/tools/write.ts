@@ -102,7 +102,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         issue_url: z.string().max(20000).optional().describe('URL del Issue en GitHub/GitLab'),
         issue_number: z.number().int().positive().optional().describe('Número del issue'),
         commit_sha: z.string().max(20000).optional().describe('Hash del commit'),
-        pr_draft: z.boolean().optional().describe('true si la PR es borrador: la aprobación de QA la marcará como lista (gh pr ready)'),
+        pr_draft: z.boolean().optional().describe('true si la PR es borrador. Se marca pr_ready al completarse la historia (QA y, si aplica, firma humana); después npm run worktree -- ready ID ejecuta gh pr ready'),
         role_key: z.string().max(20000).optional(),
         client: z.string().max(20000).optional(),
       },
@@ -110,7 +110,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     }, (a) => post(`tasks/${enc(a.task_id)}/git`, { ...a, client: a.client || dflt }));
 
     server.registerTool('set_task_budget', {
-      description: 'Fija el presupuesto de coste (USD) de una historia. Aviso al 80 % y bloqueo de nuevas tomas al 100 % (el panel web puede forzarlas). 0 = sin límite.',
+      description: 'Fija o aprieta el presupuesto de coste (USD) de una historia. Aviso al 80 % y bloqueo de nuevas tomas al 100 %. Un agente solo puede fijarlo donde no hay o bajarlo; ampliarlo o quitarlo (0) lo decide un humano en el panel web (403 budget_raise_forbidden).',
       inputSchema: {
         task_id: z.string().max(200),
         budget_usd: z.number().min(0).max(100000).describe('Presupuesto en USD; 0 lo elimina'),
@@ -118,6 +118,15 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
       },
       annotations: WRITE_IDEMPOTENT,
     }, (a) => post(`tasks/${enc(a.task_id)}/budget`, { budget_usd: a.budget_usd, role_key: a.role_key }));
+
+    server.registerTool('set_sprint_budget', {
+      description: 'Fija o aprieta el presupuesto (USD) del sprint activo del proyecto activo. Al agotarse, ningún agente puede tomar historias de ese sprint. Un agente no puede ampliarlo ni quitarlo: eso lo decide un humano en el panel web.',
+      inputSchema: {
+        budget_usd: z.number().min(0).max(100000).describe('Presupuesto en USD; 0 = sin límite (solo el panel)'),
+        sprint_id: z.string().max(80).optional().describe('Sprint; por defecto el activo'),
+      },
+      annotations: WRITE_IDEMPOTENT,
+    }, (a) => post('sprint/budget', { budget_usd: a.budget_usd, sprint_id: a.sprint_id, client: dflt }));
 
     server.registerTool('set_task_spec', {
       description: 'Guarda la spec de una historia (requisitos, diseño, subtareas y ADR que respeta). Versiona por hash y detecta deriva frente al plan aprobado y a decisiones derogadas.',
@@ -132,8 +141,19 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
       annotations: WRITE_IDEMPOTENT,
     }, (a) => post(`tasks/${enc(a.task_id)}/spec`, { ...a, client: dflt }));
 
+    server.registerTool('set_spec_task_done', {
+      description: 'Marca (o desmarca) como hecha una subtarea de la spec de una historia por su índice (empieza en 0). No cambia el hash de la spec: solo su avance. Devuelve la deriva actualizada.',
+      inputSchema: {
+        task_id: z.string().max(64),
+        index: z.number().int().min(0).max(49).describe('Posición de la subtarea en spec.tasks (0 = primera)'),
+        done: z.boolean().default(true),
+        role_key: z.string().max(60).optional(),
+      },
+      annotations: WRITE,
+    }, (a) => post(`tasks/${enc(a.task_id)}/spec-task`, { index: a.index, done: a.done, role_key: a.role_key, client: dflt }));
+
     server.registerTool('import_prd', {
-      description: 'Importa un lote de historias (1 a 30) derivadas de un PRD o issues, resolviendo dependencias relativas (#0, #1...) o por ID real en una sola llamada.',
+      description: 'Importa un lote de historias (1 a 30) derivadas de un PRD o issues, en una sola transacción (todo o nada). Dependencias por índice relativo del lote ("#0", "#1": solo hacia atrás) o por ID real del mismo proyecto (una inexistente o de otro proyecto da 422). Devuelve graph.waves: oleadas que pueden hacerse en paralelo; al completar una historia, sus dependientes se desbloquean solos.',
       inputSchema: {
         tasks: z.array(z.object({
           title: z.string().min(5).max(200),
@@ -143,8 +163,10 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
           story_points: storyPoints.default(2),
           priority: z.enum(PRIORITIES).default('media'),
           description: z.string().max(20000).optional(),
-          depends_on: z.array(z.string().max(20000).min(1)).optional().describe('IDs existentes o índices relativos "#0", "#1"'),
+          depends_on: z.array(z.string().max(200).min(1)).optional().describe('IDs existentes del proyecto o índices relativos "#0", "#1" de historias anteriores del lote'),
+          complexity: z.number().int().min(1).max(10).optional().describe('Complejidad 1-10; si falta se estima con puntos, dependencias y texto'),
         })).min(1).max(30),
+        project_id: z.string().max(200).optional().describe('Proyecto destino; por defecto el activo'),
         created_by: z.string().max(20000).optional(),
       },
       annotations: WRITE,
@@ -201,6 +223,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         tests_run: z.array(z.string().max(20000)).min(1).describe('Pruebas ejecutadas y su resultado (mínimo 1), ej. "npm test: 24 ok"'),
         summary: z.string().max(20000).min(20).describe('Resumen detallado de la entrega (mínimo 20 caracteres)'),
         verify_git: z.boolean().optional().describe('true = comprueba que los archivos declarados existen en el workspace del proyecto'),
+        acknowledge_drift: z.string().max(2000).optional().describe('Solo si la spec tiene deriva (ADR derogada o spec cambiada tras aprobar el plan): motivo de al menos 20 caracteres por el que se entrega igualmente. Queda en la evidencia para QA.'),
         usage: z.object({
           provider: z.string().max(20000).optional(),
           model: z.string().max(20000).min(1),
@@ -217,6 +240,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
         tests_run: a.tests_run,
         summary: a.summary,
         ...(a.verify_git ? { verify_git: true } : {}),
+        ...(a.acknowledge_drift ? { acknowledge_drift: a.acknowledge_drift } : {}),
         ...(a.usage ? { usage: a.usage } : {}),
       },
     }));
@@ -359,7 +383,7 @@ export function registerWriteTools(server: McpServer, c: WriteClient): void {
     }, (a) => post('sprint/start', a));
 
     server.registerTool('report_usage', {
-      description: 'Registra consumo de tokens y costo estimado de un cliente MCP externo en las métricas del sprint activo.',
+      description: 'Registra consumo de tokens y costo estimado de un cliente MCP externo en el sprint del proyecto de la historia. Si la historia va al 80 % o más de su presupuesto (o del sprint) la respuesta trae budget_warning y budget_exceeded: léelos y detente al agotarse.',
       inputSchema: {
         model: z.string().max(20000).min(1).describe('Modelo usado, ej. claude-sonnet-4-6 o gemini-2.5-pro'),
         provider: z.string().max(20000).default('external').describe('Proveedor, ej. anthropic, google, openai'),

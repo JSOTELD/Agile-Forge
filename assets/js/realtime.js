@@ -33,34 +33,52 @@ export function parseSseChunk(buffer) {
 
 /**
  * Abre el stream y llama a onEvent(evento) por cada cambio del tablero.
- * onStatus(bool) indica si hay conexión en vivo. Devuelve una función para cerrarlo.
+ * onStatus(bool) indica si hay conexión en vivo: solo pasa a false si la reconexión falla o la pestaña se
+ * oculta, no en el cierre normal que hace el servidor cada ~25 s. project() devuelve el proyecto que se
+ * está viendo (si cambia, el stream se reabre con él). Con la pestaña oculta el stream se cierra para no
+ * ocupar un worker de PHP. Devuelve una función para cerrarlo.
  */
-export function connectBoardStream({ onEvent, onStatus = () => {} }) {
+export function connectBoardStream({ onEvent, onStatus = () => {}, project = () => '', doc = globalThis.document }) {
     let lastId = null;
     let stopped = false;
     let backoff = 1000;
     let controller = null;
     let retryTimer = null;
+    let live = false;
+    let openProject = '';
 
-    const schedule = () => {
-        if (stopped) return;
-        onStatus(false);
-        retryTimer = setTimeout(open, backoff);
-        backoff = Math.min(MAX_BACKOFF_MS, backoff * 2);
+    const setLive = (v) => {
+        if (v !== live) {
+            live = v;
+            onStatus(v);
+        }
+    };
+    const hidden = () => doc?.visibilityState === 'hidden';
+
+    const schedule = (delay, failed) => {
+        if (stopped || hidden()) return;
+        if (failed) setLive(false);
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(open, delay);
     };
 
     async function open() {
-        if (stopped) return;
+        if (stopped || hidden()) return;
         controller = new AbortController();
         const headers = { Accept: 'text/event-stream' };
+        openProject = String(project() || '');
         if (lastId) headers['Last-Event-ID'] = lastId;
+        const url = openProject ? `${STREAM_URL}?project=${encodeURIComponent(openProject)}` : STREAM_URL;
         try {
-            const res = await apiFetch(STREAM_URL, { headers, signal: controller.signal, cache: 'no-store' });
+            const res = await apiFetch(url, { headers, signal: controller.signal, cache: 'no-store' });
             if (!res.ok || !res.body || !(res.headers.get('Content-Type') || '').includes('text/event-stream')) {
-                schedule();
+                // 503 = el servidor no tiene huecos para más streams: respeta Retry-After
+                const after = Number(res.headers.get('Retry-After'));
+                schedule(Number.isFinite(after) && after > 0 ? after * 1000 : backoff, true);
+                backoff = Math.min(MAX_BACKOFF_MS, backoff * 2);
                 return;
             }
-            onStatus(true);
+            setLive(true);
             backoff = 1000;
             const reader = res.body.getReader();
             const decoder = new TextDecoder();
@@ -80,21 +98,44 @@ export function connectBoardStream({ onEvent, onStatus = () => {} }) {
                         console.warn('AgileForge: evento SSE no válido', err);
                     }
                 }
+                if (String(project() || '') !== openProject) {
+                    // Cambio de proyecto: los ids siguen siendo globales, pero el filtro es otro
+                    controller.abort();
+                    break;
+                }
             }
-            // El servidor cierra cada ~25 s para no agotar workers de PHP: se reconecta enseguida.
-            backoff = 500;
-            schedule();
+            // Cierre normal del servidor (~25 s, para no agotar workers de PHP): se reconecta sin marcar caída.
+            schedule(300, false);
         } catch (err) {
-            if (stopped || err?.name === 'AbortError') return;
-            schedule();
+            if (stopped) return;
+            if (err?.name === 'AbortError') {
+                if (!hidden()) schedule(0, false);
+                return;
+            }
+            schedule(backoff, true);
+            backoff = Math.min(MAX_BACKOFF_MS, backoff * 2);
         }
     }
+
+    const onVisibility = () => {
+        if (stopped) return;
+        if (hidden()) {
+            clearTimeout(retryTimer);
+            controller?.abort();
+            setLive(false);
+        } else {
+            backoff = 1000;
+            schedule(0, false);
+        }
+    };
+    doc?.addEventListener?.('visibilitychange', onVisibility);
 
     open();
     return () => {
         stopped = true;
+        doc?.removeEventListener?.('visibilitychange', onVisibility);
         clearTimeout(retryTimer);
         controller?.abort();
-        onStatus(false);
+        setLive(false);
     };
 }

@@ -108,6 +108,15 @@ Launch Claude Code directly loading the plugin directory:
 claude --plugin-dir ./plugin/agileforge
 ```
 
+### One worktree per story (optional, needs git; `gh` for PRs):
+After an agent claims a story, it can work in an isolated worktree with the file guard already installed:
+```bash
+npm run worktree -- create US-12      # branch story/us-12 + worktree + pre-commit guard
+npm run worktree -- pr US-12          # draft PR linked to the story
+npm run worktree -- remove US-12      # when done (the branch is kept)
+```
+Run `npm run worktree -- --help` for every option.
+
 ---
 
 ## 6. Running Contract Tests

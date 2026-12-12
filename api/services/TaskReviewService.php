@@ -180,7 +180,8 @@ class TaskReviewService
             }
         }
 
-        $result = Database::transaction(function (PDO $pdo) use ($id, $decision, $checklist, $reviewerRole, $newStatus, $humanSignoff, $verificationClean, $elapsedSeconds, $reg) {
+        $result = Database::transaction(function (PDO $pdo) use ($id, $decision, $checklist, $reviewerRole, $newStatus, $humanSignoff, $verificationClean, $elapsedSeconds, $reg, $client) {
+            $unblocked = [];
             $task = $this->repo->getTask($id);
             if (!$task) {
                 return ['error' => 'Tarea no encontrada', 'code' => 404];
@@ -232,7 +233,6 @@ class TaskReviewService
                         'qa_approved'             => true,
                     ];
                     $this->repo->recordEvent($id, $reviewerRole, 'qa_approved', $payload, 'mcp');
-                    $this->repo->markPrReady($pdo, $id, $reviewerRole);
 
                     $comment = "✅ Aprobada por {$reviewerRole} ({$elapsedSeconds}s). Falta firma humana en el panel web.";
                     $this->repo->addComment($id, $reviewerRole, $reviewerRole, '🔍', $comment);
@@ -240,6 +240,7 @@ class TaskReviewService
                     // Firma humana inactiva: pasa a completada directamente
                     $pdo->prepare("UPDATE tasks SET status = 'completada', locked_by = NULL, locked_agent = NULL, locked_at = NULL, review_evidence_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                         ->execute([$evidenceJson, $id]);
+                    $pdo->prepare("DELETE FROM file_leases WHERE task_id = ?")->execute([$id]);
 
                     $payload = [
                         'decision'                => 'approve',
@@ -250,8 +251,7 @@ class TaskReviewService
                         'review_duration_seconds' => $elapsedSeconds,
                     ];
                     $this->repo->recordEvent($id, $reviewerRole, 'task_reviewed', $payload, 'mcp');
-                    $this->repo->markPrReady($pdo, $id, $reviewerRole);
-                    $this->repo->fireColumnTriggers($pdo, $id, 'completada', $reviewerRole, 'mcp');
+                    $unblocked = $this->repo->fireColumnTriggers($pdo, $id, 'completada', $reviewerRole, $client);
 
                     $comment = "✅ Tarea aprobada por {$reviewerRole} ({$elapsedSeconds}s). Cumplimiento DoD verificado.";
                     $this->repo->addComment($id, $reviewerRole, $reviewerRole, '🔍', $comment);
@@ -273,6 +273,7 @@ class TaskReviewService
 
                 $payload = ['decision' => $decision, 'checklist' => $checklist, 'reviewer' => $reviewerRole, 'status' => 'en_progreso'];
                 $this->repo->recordEvent($id, $reviewerRole, 'task_reviewed', $payload, 'mcp');
+                $this->repo->resetPrReady($pdo, $id, $reviewerRole, $client, 'request_changes');
 
                 if ($hadQaApproved) {
                     $this->repo->recordEvent($id, $reviewerRole, 'qa_approval_revoked', [
@@ -284,7 +285,7 @@ class TaskReviewService
                 $comment = "⚠️ Cambios solicitados por {$reviewerRole}. Se regresa a desarrollo.";
                 $this->repo->addComment($id, $reviewerRole, $reviewerRole, '🔍', $comment);
             }
-            return ['ok' => true];
+            return ['ok' => true, 'unblocked' => $unblocked];
         });
 
         if (isset($result['error'])) {
@@ -303,14 +304,33 @@ class TaskReviewService
             $this->repo->toggleMemory($memId, false);
         }
 
-        Bootstrap::jsonResponse([
+        $after = $this->repo->getTask($id) ?: [];
+        $git = $after['git_meta'] ?? null;
+        if (is_string($git)) {
+            $git = json_decode($git, true);
+        }
+        $git = is_array($git) ? $git : [];
+        $out = [
             'success'               => true,
             'task_id'               => $id,
             'status'                => $newStatus,
             'decision'              => $decision,
             'qa_approved'           => ($decision === 'approve'),
             'human_signoff_pending' => ($decision === 'approve' && $humanSignoff),
-        ]);
+            'pr_url'                => $git['pr_url'] ?? null,
+            'pr_ready'              => !empty($git['pr_ready']),
+            'unblocked'             => $result['unblocked'] ?? [],
+        ];
+        if ($decision === 'approve') {
+            if (empty($git['pr_url'])) {
+                $out['pr_notice'] = 'La historia no tiene PR enlazado (link_git pr_url): no hay nada que sacar de borrador.';
+            } elseif ($humanSignoff) {
+                $out['pr_notice'] = 'El PR sigue en borrador hasta la firma humana en el panel; después: npm run worktree -- ready ' . $id;
+            } else {
+                $out['pr_notice'] = 'PR listo: ejecuta npm run worktree -- ready ' . $id . ' (gh pr ready).';
+            }
+        }
+        Bootstrap::jsonResponse($out);
     }
 
     /**
