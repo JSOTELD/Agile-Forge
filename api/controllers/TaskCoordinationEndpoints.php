@@ -57,6 +57,11 @@ trait TaskCoordinationEndpoints
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409), array_intersect_key($res, array_flip(['reason', 'budget', 'task_id'])));
         }
+        $tid = (string)($res['task']['id'] ?? $res['task_id'] ?? '');
+        $drift = $tid !== '' ? $this->repo->specDrift($tid) : null;
+        if ($drift !== null && !$drift['ok']) {
+            $res['spec_drift'] = $drift;
+        }
         Bootstrap::jsonResponse($res);
     }
 

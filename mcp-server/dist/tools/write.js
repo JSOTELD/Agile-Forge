@@ -337,7 +337,8 @@ export function registerWriteTools(server, c) {
                 context: z.string().max(20000).min(10),
                 decision: z.string().max(20000).min(10),
                 consequences: z.string().max(20000).min(10),
-                status: z.enum(['proposed', 'accepted', 'rejected', 'deprecated']).default('accepted'),
+                status: z.enum(['proposed', 'accepted', 'superseded', 'deprecated', 'rejected']).default('accepted')
+                    .describe('superseded/deprecated/rejected avisan a las historias abiertas que citan la ADR (spec_drift_detected)'),
                 project_id: z.string().max(20000).optional().describe('ID del proyecto (por defecto el activo)'),
             },
             annotations: WRITE,

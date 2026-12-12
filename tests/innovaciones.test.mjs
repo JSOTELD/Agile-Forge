@@ -411,13 +411,30 @@ test('Trazas OTel GenAI: spans validados, traza OTLP por historia y lectura con 
   assert.equal((await api('GET', 'tasks/HU-NOPE-999/trace', undefined, VIEW_TOKEN)).status, 404);
 });
 
+test('Trazas OTel: lote de más de 200 rechazado entero y wall_ms sumado por trace (sin contar huecos entre sesiones)', async () => {
+  const t = await newTask();
+  const now = BigInt(Date.now()) * 1000000n;
+  const mk = (trace, start, ms) => ({ trace_id: trace, span_id: hex(16), task_id: t.id, name: 'execute_tool get_task', start_ns: String(start), end_ns: String(start + BigInt(ms) * 1000000n), status: 'ok', attributes: { 'gen_ai.tool.name': 'get_task', 'mcp.method.name': 'tools/call' } });
+  const trace = hex(32);
+  const big = Array.from({ length: 201 }, () => mk(trace, now, 1));
+  const r = await api('POST', 'spans', { client: 'claude-code', spans: big });
+  assert.equal(r.status, 422, r.text);
+  assert.equal((await api('GET', `tasks/${t.id}/trace`, undefined, VIEW_TOKEN)).json.summary.spans, 0, 'nada se guardó');
+  // Dos sesiones de 5 ms separadas por una hora: wall_ms ≈ 10, no 3 600 000
+  const t2 = hex(32);
+  const ok = await api('POST', 'spans', { client: 'claude-code', spans: [mk(trace, now, 5), mk(t2, now + 3600000000000n, 5)] });
+  assert.equal(ok.status, 201, ok.text);
+  const g = await api('GET', `tasks/${t.id}/trace`, undefined, VIEW_TOKEN);
+  assert.equal(g.json.summary.wall_ms, 10, g.text);
+});
+
 test('Trazas OTel: raíz invoke_agent con upsert, spans de otro proyecto descartados y borrado en cascada', async () => {
   const t = await newTask();
   const trace = hex(32);
   const root = hex(16);
   const now = BigInt(Date.now()) * 1000000n;
   const rootSpan = (end) => ({ trace_id: trace, span_id: root, task_id: t.id, name: 'invoke_agent agileforge', start_ns: String(now), end_ns: String(end), status: 'ok', attributes: { 'gen_ai.operation.name': 'invoke_agent' } });
-  const child = { trace_id: trace, span_id: hex(16), parent_span_id: root, task_id: t.id, name: 'execute_tool get_task', start_ns: String(now), end_ns: String(now + 2000000n), status: 'ok', attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': 'get_task' } };
+  const child = { trace_id: trace, span_id: hex(16), parent_span_id: root, task_id: t.id, name: 'execute_tool get_task', start_ns: String(now), end_ns: String(now + 2000000n), status: 'ok', attributes: { 'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': 'get_task', 'mcp.method.name': 'tools/call' } };
   assert.equal((await api('POST', 'spans', { client: 'claude-code', spans: [rootSpan(now + 2000000n), child] })).status, 201);
   // Reenvío del raíz con el fin alargado: se actualiza, no se duplica
   const again = await api('POST', 'spans', { client: 'claude-code', spans: [rootSpan(now + 7000000n)] });
@@ -439,7 +456,7 @@ test('Trazas OTel: raíz invoke_agent con upsert, spans de otro proyecto descart
   assert.equal(r.kind, 1);
   const c = spans.find((s) => s.spanId === child.span_id);
   assert.equal(c.parentSpanId, root);
-  assert.equal(c.kind, 1, 'execute_tool corre en el proceso del agente: INTERNAL');
+  assert.equal(c.kind, 2, 'tools/call lo atiende el servidor MCP: SERVER');
   assert.deepEqual(c.status, { code: 0 }, 'éxito = UNSET según la especificación OTel');
   assert.equal(g.json.summary.truncated, false);
   assert.equal(g.json.summary.exported, 2);
@@ -562,11 +579,72 @@ test('ToolTracer: trace nuevo tras 30 min sin llamadas, reintento acotado y gen_
   const registered = {};
   const server = { registerTool: (name, cfg, h) => { registered[name] = h; } };
   instrumentTools(server, tracer);
-  server.registerTool('get_task', {}, async () => ({ content: [] }));
-  await registered.get_task({ task_id: 'HU-2' }, { requestId: 42 });
+  server.registerTool('claim_task', {}, async () => ({ content: [] }));
+  await registered.claim_task({ task_id: 'HU-2' }, { requestId: 42 });
   await tracer.flush();
   const last = posts[posts.length - 1].spans.find((s) => s.task_id === 'HU-2' && s.parent_span_id);
   assert.equal(last.attributes['gen_ai.tool.call.id'], '42');
+});
+
+test('ToolTracer: sesiones MCP separadas, jsonrpc.request.id, transporte, tope de 200 por POST y 4xx sin reintento', async () => {
+  const { ToolTracer, MAX_POST, instrumentTools, SKIP, nowNs } = await import(pathToFileURL(path.join(ROOT, 'mcp-server', 'dist', 'tools', 'spans.js')).href);
+  const { ApiError } = await import(pathToFileURL(path.join(ROOT, 'mcp-server', 'dist', 'client.js')).href);
+  assert.equal(MAX_POST, 200);
+  // Reloj de alta resolución: dos marcas seguidas nunca retroceden
+  const n1 = BigInt(nowNs()); const n2 = BigInt(nowNs());
+  assert.ok(n2 >= n1 && n1 > BigInt(Date.now() - 1000) * 1000000n);
+
+  let reject = null;
+  const posts = [];
+  const client = { cfg: { client: 'claude-code' }, post: async (p, body) => { if (reject) { const e = reject; reject = null; throw e; } posts.push(body); return {}; } };
+  const tracer = new ToolTracer(client, 'backend_architect', Date.now, 'tcp');
+  const registered = {};
+  const server = { registerTool: (name, cfg, h) => { registered[name] = h; } };
+  instrumentTools(server, tracer);
+  server.registerTool('claim_task', {}, async () => ({ content: [] }));
+  server.registerTool('get_task', {}, async () => ({ content: [] }));
+  await registered.claim_task({ task_id: 'HU-9' }, { requestId: 7, sessionId: 'ses-A' });
+  await registered.claim_task({ task_id: 'HU-9' }, { requestId: 'r8', sessionId: 'ses-B' });
+  // Efecto observador: leer la historia o su traza no genera spans
+  await registered.get_task({ task_id: 'HU-9' }, { requestId: 9, sessionId: 'ses-A' });
+  assert.ok(SKIP.has('get_task') && SKIP.has('get_task_trace') && SKIP.has('record_spans'));
+  await tracer.flush();
+  const sp = posts[0].spans;
+  const roots = sp.filter((s) => !s.parent_span_id);
+  const kids = sp.filter((s) => s.parent_span_id);
+  assert.equal(roots.length, 2, 'un raíz por sesión MCP');
+  assert.notEqual(roots[0].trace_id, roots[1].trace_id);
+  assert.equal(kids.length, 2, 'get_task no se traza');
+  const a = kids.find((s) => s.attributes['mcp.session.id'] === 'ses-A');
+  const b = kids.find((s) => s.attributes['mcp.session.id'] === 'ses-B');
+  assert.equal(a.attributes['jsonrpc.request.id'], '7');
+  assert.equal(b.attributes['jsonrpc.request.id'], 'r8');
+  assert.equal(a.attributes['network.transport'], 'tcp');
+  assert.equal(a.trace_id, roots.find((r) => r.attributes['mcp.session.id'] === 'ses-A').trace_id);
+
+  // Tope: 300 sesiones con un hijo cada una nunca pasan de 200 spans por POST
+  posts.length = 0;
+  // A partir de 50 en cola el propio record lanza envíos en segundo plano
+  for (let i = 0; i < 300; i++) tracer.record('claim_task', 'HU-9', nowNs(), false, String(i), `ses-${i}`);
+  for (let i = 0; i < 20; i++) { await new Promise((r) => setTimeout(r, 5)); await tracer.flush(); }
+  assert.ok(posts.length >= 4, `se repartió en varios lotes (${posts.length})`);
+  assert.ok(posts.every((p) => p.spans.length <= MAX_POST), posts.map((p) => p.spans.length).join(','));
+  assert.equal(posts.flatMap((p) => p.spans).filter((s) => s.parent_span_id).length, 300, 'todos los hijos llegan');
+
+  // 4xx: se descarta sin reintento; 5xx: se reintenta
+  posts.length = 0;
+  const dropped = tracer.dropped;
+  tracer.record('claim_task', 'HU-9', nowNs(), false, 'x1', 'ses-A');
+  reject = new ApiError('historia de otro proyecto', 422);
+  await tracer.flush();
+  await tracer.flush();
+  assert.ok(tracer.dropped > dropped);
+  assert.ok(!posts.some((p) => p.spans.some((s) => s.attributes['jsonrpc.request.id'] === 'x1')), 'el 422 no se reintenta');
+  tracer.record('claim_task', 'HU-9', nowNs(), false, 'x2', 'ses-A');
+  reject = new ApiError('panel caído', 503);
+  await tracer.flush();
+  await tracer.flush();
+  assert.ok(posts.some((p) => p.spans.some((s) => s.attributes['jsonrpc.request.id'] === 'x2')), 'el 503 sí se reintenta');
 });
 
 test('Spec por historia: se guarda con hash y la deriva aparece si cambian los requisitos tras aprobar el plan', async () => {
@@ -684,6 +762,57 @@ test('Spec ligada a ADR: ADR derogada o de otro proyecto es deriva y bloquea la 
   }
 });
 
+test('Spec ligada a ADR: estados canónicos, aviso al cambiar la ADR y al tomar la historia, validaciones', async () => {
+  const code = `ADR-S${hex(6)}`;
+  // Estado desconocido: 422; alias en español: se normaliza
+  assert.equal((await api('POST', 'decisions', { id: code, title: 'Caché', decision: 'Redis', status: 'quizas' })).status, 422);
+  assert.equal((await api('POST', 'decisions', { id: code, title: 'Caché', decision: 'Redis', status: ['accepted'] })).status, 422);
+  const alias = await api('POST', 'decisions', { id: code, title: 'Caché', decision: 'Redis', status: 'aceptada' });
+  assert.equal(alias.status, 201, alias.text);
+  assert.equal(alias.json.decision.status, 'accepted');
+  assert.deepEqual(alias.json.spec_drift_tasks, []);
+
+  const t = await newTask();
+  const s = await api('POST', `tasks/${t.id}/spec`, { client: 'web', requirements: 'R1: cachear', tasks: ['a', 'b'], decision_ids: [code] });
+  assert.equal(s.status, 200, s.text);
+  assert.equal(s.json.drift.ok, true, JSON.stringify(s.json.drift));
+  const hash = s.json.drift.spec_hash;
+
+  // Pasar la ADR a rejected avisa a la historia abierta que la cita
+  const rej = await api('POST', 'decisions', { id: code, title: 'Caché', decision: 'Redis', status: 'rejected' });
+  assert.equal(rej.status, 201, rej.text);
+  assert.deepEqual(rej.json.spec_drift_tasks, [t.id]);
+  const evs = (await api('GET', 'events?limit=100')).json.events;
+  const ev = evs.find((e) => String(e.task_id) === String(t.id) && (e.event_type ?? e.type) === 'spec_drift_detected');
+  assert.ok(ev, 'evento spec_drift_detected en la actividad');
+  // Repetir el mismo estado no vuelve a avisar
+  assert.deepEqual((await api('POST', 'decisions', { id: code, title: 'Caché', decision: 'Redis', status: 'rechazada' })).json.spec_drift_tasks, []);
+
+  const drift = (await api('GET', `index.php/tasks/${t.id}`)).json.task.spec_drift;
+  assert.ok(drift.issues.some((i) => i.type === 'decision_not_current' && i.status === 'rejected'), JSON.stringify(drift));
+
+  // Tomar la historia devuelve la deriva
+  const claim = await api('POST', `tasks/${t.id}/claim`, A);
+  assert.equal(claim.status, 200, claim.text);
+  assert.equal(claim.json.spec_drift?.ok, false, claim.text);
+
+  // Marcar una tarea de la spec no cambia el hash
+  const done = await api('POST', `tasks/${t.id}/spec-task`, { ...A, index: 0, done: true });
+  assert.equal(done.status, 200, done.text);
+  assert.equal((await api('GET', `index.php/tasks/${t.id}`)).json.task.spec_drift.spec_hash, hash);
+
+  // acknowledge_drift que no es texto: 422
+  const bad = await action('submit_for_review', { task_id: t.id, role_key: ROLE, client: 'claude-code', agent_id: 'innov-A', evidence: { ...EVIDENCE, acknowledge_drift: ['x'.repeat(30)] } });
+  assert.equal(bad.status, 422, bad.text);
+  const ok = await action('submit_for_review', { task_id: t.id, role_key: ROLE, client: 'claude-code', agent_id: 'innov-A', evidence: { ...EVIDENCE, acknowledge_drift: 'La ADR de caché se rechazó; se revisa en el sprint.' } });
+  assert.equal(ok.status, 200, ok.text);
+  // QA con drift_note demasiado corta: 409
+  await new Promise((r) => setTimeout(r, 2100));
+  const shortNote = await action('review_task', { task_id: t.id, decision: 'approve', checklist: ['DoD verificada'], reviewer_role: 'qa_security_guard', verification: { ...VERIFICATION, drift_note: 'ok' } });
+  assert.equal(shortNote.status, 409, shortNote.text);
+  assert.equal(shortNote.json.reason, 'spec_drift');
+});
+
 test('Exportación: AGENTS.md, Agent Skills válidos y una Agent Card A2A honesta sin secretos', async () => {
   const r = await api('GET', 'export/agents', undefined);
   assert.equal(r.status, 200, r.text);
@@ -716,10 +845,16 @@ test('Exportación: AGENTS.md, Agent Skills válidos y una Agent Card A2A honest
   for (const k of ['securitySchemes', 'security']) assert.equal(card[k], undefined, `sin ${k}: no hay endpoint que proteger`);
   assert.equal(card.capabilities.stateTransitionHistory, undefined);
   assert.doesNotMatch(cards[0].content, /\\\//, 'barras sin escapar');
-  for (const k of ['protocolVersion', 'name', 'description', 'version', 'capabilities', 'defaultInputModes', 'defaultOutputModes', 'skills']) {
+  for (const k of ['name', 'description', 'version', 'capabilities', 'defaultInputModes', 'defaultOutputModes', 'skills']) {
     assert.ok(card[k] !== undefined, `falta ${k}`);
   }
   assert.equal(card.url, undefined, 'no anuncia un endpoint A2A que no existe');
+  assert.equal(card.protocolVersion, undefined, 'sin url no declara una versión de protocolo A2A que exigiría url');
+  assert.deepEqual(r.json.skipped, [], 'los ids snake_case del pack no chocan');
+  const agentsMd = r.json.files.find((f) => f.path === 'AGENTS.md').content;
+  assert.doesNotMatch(agentsMd, /\d{4}-\d{2}-\d{2}/, 'sin fecha: regenerar sin cambios no ensucia el diff');
+  assert.match(agentsMd, /## Comandos del proyecto/);
+  assert.match(agentsMd, /## Estilo y reglas/);
   assert.equal(card.preferredTransport, undefined);
   assert.equal(card.capabilities.streaming, false);
   assert.equal(card.skills.length, r.json.roles);
@@ -732,6 +867,64 @@ test('Exportación: AGENTS.md, Agent Skills válidos y una Agent Card A2A honest
   const webExport = await fetch(`${BASE}/api/export/agents?project=no-existe-xyz`, { headers: { Authorization: `Bearer ${TOKEN}`, 'X-AgileForge-Web-Proof': WEB_PROOF } });
   assert.equal(webExport.status, 404);
   await webExport.body?.cancel();
+});
+
+test('Exportación: comandos del repositorio, escape Markdown, URL pública y escritura confinada', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'af-export-'));
+  try {
+    fs.writeFileSync(path.join(ws, 'package.json'), JSON.stringify({ scripts: { test: 'node --test', 'build:x': 'tsc | tee', 'mal nombre': 'x' } }));
+    fs.writeFileSync(path.join(ws, '.editorconfig'), 'root = true\n');
+    const php = [
+      'require_once "api/Repository.php";',
+      'use AgileForge\\Repository;',
+      '$out = ["full" => Repository::projectCommandsSection($argv[1]), "empty" => Repository::projectCommandsSection($argv[1] . "/no-existe"),',
+      '  "cell" => Repository::mdCell("a|b *c* `d` <x>\\n[e](f)"), "slug" => Repository::skillName("QA__Lead!!")];',
+      'echo json_encode($out, JSON_UNESCAPED_UNICODE);',
+    ].join('\n');
+    const r = spawnSync(process.env.AGILEFORGE_PHP || 'php', ['-r', php, ws], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    const o = JSON.parse(r.stdout);
+    assert.match(o.full, /\| `npm run test` \| node --test \|/);
+    assert.match(o.full, /`npm run build:x` \| tsc \\\| tee/, 'el | del comando se escapa');
+    assert.doesNotMatch(o.full, /mal nombre/, 'nombres de script raros no entran');
+    assert.match(o.full, /`\.editorconfig`/);
+    assert.match(o.empty, /No se detectaron scripts/);
+    assert.equal(o.cell, 'a\\|b \\*c\\* \\`d\\` \\<x\\> \\[e\\](f)');
+    assert.equal(o.slug, 'qa-lead');
+
+    // URL pública: AGILEFORGE_PUBLIC_URL manda sobre el host de la petición (lo lee el servidor de pruebas)
+    const card = JSON.parse((await api('GET', 'export/agents')).json.files.find((f) => f.path === '.agents/agileforge-team.json').content);
+    if (process.env.AGILEFORGE_PUBLIC_URL) assert.equal(card.provider.url, process.env.AGILEFORGE_PUBLIC_URL.replace(/\/$/, '') + '/');
+    else assert.match(card.provider.url, /^https?:\/\/[^/]+\/$|^https?:\/\/[^/]+\/.+\/$/);
+
+    // Escritura confinada del script npm run export-agents
+    const mod = await import(pathToFileURL(path.join(ROOT, 'bin', 'export-agents.mjs')).href);
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'af-export-out-'));
+    try {
+      const res = mod.writeFiles(out, [
+        { path: 'AGENTS.md', content: '# ok' },
+        { path: '.agents/skills/qa/SKILL.md', content: 'x' },
+        { path: '../fuera.md', content: 'x' },
+        { path: 'C:/Windows/x.md', content: 'x' },
+        { path: '/etc/x', content: 'x' },
+        { path: 'a//b.md', content: 'x' },
+      ]);
+      assert.deepEqual(res.written, ['AGENTS.md', '.agents/skills/qa/SKILL.md']);
+      assert.equal(res.rejected.length, 4);
+      assert.equal(fs.readFileSync(path.join(out, 'AGENTS.md'), 'utf8'), '# ok');
+      assert.ok(!fs.existsSync(path.join(out, '..', 'fuera.md')));
+      assert.deepEqual(mod.writeFiles(out, [{ path: 'nuevo.md', content: 'y' }], true).written, ['nuevo.md']);
+      assert.ok(!fs.existsSync(path.join(out, 'nuevo.md')), '--dry-run no escribe');
+      assert.throws(() => mod.parseArgs(['--out']), /--out necesita/);
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
 });
 
 test('Panel en vivo: el parser SSE separa eventos completos y conserva el resto a medias', async () => {
@@ -898,6 +1091,21 @@ test('Vistas MCP App: la tarjeta pinta DoD, presupuesto, spec y traza escapando 
   assert.ok(meet.includes('&lt;b&gt;hola'));
 });
 
+test('Vistas MCP App: completada no marca la DoD, el tablero declara CSP y etiqueta, y _meta.ui sin dominios', async () => {
+  const ui = await import('../mcp-server/dist/ui-app.js');
+  const html = ui.renderCardHtml({ id: 'T-9', title: 't', status: 'completada', dod: '- [x] uno\n- [ ] dos' }, null);
+  assert.ok(html.includes('Definition of Done (1/2)'), 'completada no infla la DoD');
+  assert.ok(html.includes('completada'), 'badge de estado');
+  assert.ok(html.includes('1 ítems de la DoD sin marcar'), 'avisa de los ítems sin marcar');
+  const board = ui.renderBoardHtml({ project: { name: 'P' }, tasks: [] }, { leases: [] });
+  assert.match(board, /Content-Security-Policy" content="default-src 'none'/, 'el tablero declara CSP');
+  assert.match(board, /<label class="vh" for="q">/, 'el filtro tiene etiqueta');
+  assert.deepEqual(ui.UI_META.ui.csp, { connectDomains: [], resourceDomains: [] });
+  assert.equal(ui.UI_META.ui.prefersBorder, true);
+  const spans = await import('../mcp-server/dist/tools/spans.js');
+  for (const n of ['get_task', 'get_task_trace', 'record_spans']) assert.ok(spans.SKIP.has(n), `${n} no se traza`);
+});
+
 test('Vistas MCP App: parseDod ignora encabezados y la traza fallida se muestra, no se oculta', async () => {
   const ui = await import('../mcp-server/dist/ui-app.js');
   assert.deepEqual(ui.parseDod('## Calidad\nCriterios:\n- [ ] Tests: verdes\n# Docs\n2) README'), [
@@ -924,7 +1132,9 @@ test('Vista MCP App de get_task: handshake ui/initialize y pinta el tool-result 
   const sent = [];
   let onMessage = null;
   const parent = { postMessage: (m) => sent.push(m) };
-  const win = { parent, addEventListener: (t, fn) => { if (t === 'message') onMessage = fn; } };
+  let observed = null;
+  const win = { parent, addEventListener: (t, fn) => { if (t === 'message') onMessage = fn; },
+    ResizeObserver: function (cb) { this.observe = (el) => { observed = { el, cb }; }; } };
   const doc = { getElementById: () => root, createElement: mk, documentElement: { scrollHeight: 321 } };
   vm.runInNewContext(script, { window: win, document: doc });
   const init = sent.find((m) => m.method === 'ui/initialize');
@@ -949,6 +1159,13 @@ test('Vista MCP App de get_task: handshake ui/initialize y pinta el tool-result 
   const find = (n, pred) => pred(n) ? n : n.children.map((c) => find(c, pred)).find(Boolean);
   assert.equal(find(root, (n) => n.attrs.role === 'progressbar').attrs['aria-valuenow'], '50');
   assert.ok(sent.some((m) => m.method === 'ui/notifications/size-changed' && m.params.height === 321));
+  assert.ok(observed && observed.el === doc.documentElement, 'observa el alto del documento');
+  doc.documentElement.scrollHeight = 400;
+  observed.cb();
+  assert.ok(sent.some((m) => m.method === 'ui/notifications/size-changed' && m.params.height === 400), 'avisa cambios de alto fuera de show()');
+  const sizes = sent.filter((m) => m.method === 'ui/notifications/size-changed').length;
+  observed.cb();
+  assert.equal(sent.filter((m) => m.method === 'ui/notifications/size-changed').length, sizes, 'sin cambio de alto no repite el aviso');
   onMessage({ source: parent, data: { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: { isError: true, content: [{ type: 'text', text: 'Error: 404' }] } } });
   assert.match(root.textContent, /No se pudo cargar la historia: Error: 404/);
   onMessage({ source: parent, data: { jsonrpc: '2.0', id: 99, method: 'ui/resource-teardown', params: {} } });

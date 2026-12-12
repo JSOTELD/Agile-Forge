@@ -622,13 +622,23 @@ class Repository
         return $id;
     }
 
-    public function recordDecision(string $id, string $title, string $context, string $decision, string $consequences, string $status = 'accepted', ?string $projectId = null): void
+    /**
+     * Crea o actualiza una ADR con id fijo. Si pasa a un estado no vigente, avisa a las historias abiertas que la citan.
+     * Devuelve los ids de las historias avisadas.
+     */
+    public function recordDecision(string $id, string $title, string $context, string $decision, string $consequences, string $status = 'accepted', ?string $projectId = null, string $client = 'api'): array
     {
+        $canon = self::normalizeDecisionStatus($status);
+        if ($canon === null) {
+            throw new \RuntimeException("Estado de decisión desconocido '{$status}'. Válidos: " . implode(', ', array_keys(self::decisionStatuses())) . '.', 422);
+        }
+        $status = $canon;
         $projectId = ($projectId !== null && trim($projectId) !== '') ? trim($projectId) : (string)($this->getActiveProject()['id'] ?? 'default');
-        $chk = $this->db->prepare("SELECT project_id FROM decisions WHERE id = ?");
+        $chk = $this->db->prepare("SELECT project_id, status FROM decisions WHERE id = ?");
         $chk->execute([$id]);
-        $existingProj = $chk->fetchColumn();
+        $prev = $chk->fetch();
         $chk->closeCursor();
+        $existingProj = $prev ? $prev['project_id'] : false;
         if ($existingProj !== false && (string)$existingProj !== '' && (string)$existingProj !== $projectId) {
             throw new \RuntimeException(
                 "La decisión '{$id}' pertenece al proyecto '{$existingProj}' y no puede sobrescribirse desde '{$projectId}'.",
@@ -644,6 +654,12 @@ class Repository
                 consequences = excluded.consequences, status = excluded.status"
         );
         $stmt->execute([$id, $projectId, $id, $title, $context, $decision, $consequences, $status]);
+
+        $prevCanon = $prev ? self::normalizeDecisionStatus((string)$prev['status']) : null;
+        if (self::decisionRetired($status) && $prevCanon !== $status) {
+            return $this->notifyDecisionDrift($id, $projectId, $status, $client);
+        }
+        return [];
     }
 
     public function projectExists(string $id): bool

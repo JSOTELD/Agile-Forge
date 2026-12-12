@@ -19,8 +19,11 @@ if (process.argv.includes('--session-brief')) {
     await sessionBriefMain(cfg);
 }
 const client = new WriteClient(cfg);
+const wantsHttp = process.argv.includes('--http') || (process.env.AGILEFORGE_MCP_TRANSPORT || '').toLowerCase() === 'http';
 // Traza OTel GenAI por historia (modo control). AGILEFORGE_TRACE=0 la desactiva.
-const tracer = cfg.mode === 'control' && traceEnabled() ? new ToolTracer(client, process.env.AGILEFORGE_ROLE?.trim().slice(0, 60) || undefined) : null;
+const tracer = cfg.mode === 'control' && traceEnabled()
+    ? new ToolTracer(client, process.env.AGILEFORGE_ROLE?.trim().slice(0, 60) || undefined, Date.now, wantsHttp ? 'tcp' : 'pipe')
+    : null;
 // Vacía los spans pendientes al salir, al cerrarse stdin o con SIGTERM/SIGINT (el lote no mantiene vivo el proceso).
 if (tracer)
     flushOnExit(tracer);
@@ -39,7 +42,6 @@ function createServer() {
     }
     return server;
 }
-const wantsHttp = process.argv.includes('--http') || (process.env.AGILEFORGE_MCP_TRANSPORT || '').toLowerCase() === 'http';
 if (wantsHttp) {
     const portArg = process.argv.find((a) => a.startsWith('--port='));
     const port = Number(portArg ? portArg.slice(7) : (process.env.AGILEFORGE_MCP_PORT || 3100));

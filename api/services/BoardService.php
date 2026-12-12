@@ -552,6 +552,11 @@ class BoardService
         if (trim($title) === '' || trim($decision) === '') {
             throw new InvalidArgumentException('La decisión necesita título y contenido');
         }
+        $canon = \AgileForge\Repository::normalizeDecisionStatus($status);
+        if ($canon === null) {
+            throw new InvalidArgumentException("Estado de decisión desconocido '{$status}'");
+        }
+        $status = $canon;
         if ($projectId !== null && trim($projectId) !== '') {
             $projectId = trim($projectId);
             if (!$this->repo->projectExists($projectId)) {

@@ -328,6 +328,7 @@ class TaskReviewService
             'human_signoff_pending' => ($decision === 'approve' && $humanSignoff),
             'pr_url'                => $git['pr_url'] ?? null,
             'pr_ready'              => !empty($git['pr_ready']),
+            'pr_draft'              => isset($git['pr_url']) ? !empty($git['pr_draft']) : null,
             'unblocked'             => $result['unblocked'] ?? [],
         ];
         if ($decision === 'approve') {
@@ -335,6 +336,8 @@ class TaskReviewService
                 $out['pr_notice'] = 'La historia no tiene PR enlazado (link_git pr_url): no hay nada que sacar de borrador.';
             } elseif ($humanSignoff) {
                 $out['pr_notice'] = 'El PR sigue en borrador hasta la firma humana en el panel; después: npm run worktree -- ready ' . $id;
+            } elseif (empty($git['pr_draft'])) {
+                $out['pr_notice'] = 'El PR ya no está en borrador: no hace falta npm run worktree -- ready.';
             } else {
                 $out['pr_notice'] = 'PR listo: ejecuta npm run worktree -- ready ' . $id . ' (gh pr ready).';
             }

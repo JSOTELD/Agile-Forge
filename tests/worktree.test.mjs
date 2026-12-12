@@ -51,9 +51,15 @@ let input = '';
 try { if (args.includes('-')) input = fs.readFileSync(0, 'utf8'); } catch {}
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, input }) + '\\n');
 const mode = ${JSON.stringify(mode)};
+if (args[0] === 'pr' && args[1] === 'list') {
+  const head = args[args.indexOf('--head') + 1];
+  console.log(JSON.stringify(mode === 'existing' && head.startsWith('story/') ? [{ url: 'https://github.com/o/r/pull/77', isDraft: true, state: 'OPEN' }] : []));
+  process.exit(0);
+}
 if (args[0] === 'pr' && args[1] === 'view') {
-  if (mode === 'existing') { console.log(JSON.stringify({ url: 'https://github.com/o/r/pull/77', isDraft: true, state: 'OPEN' })); process.exit(0); }
   if (mode === 'ready') { console.log(JSON.stringify({ isDraft: true })); process.exit(0); }
+  if (mode === 'ready-sha') { console.log(JSON.stringify({ isDraft: true, headRefOid: process.env.AF_FAKE_HEAD || '' })); process.exit(0); }
+  if (mode === 'not-draft') { console.log(JSON.stringify({ isDraft: false })); process.exit(0); }
   console.error('no pull requests found'); process.exit(1);
 }
 if (args[0] === 'pr' && args[1] === 'create') { console.log('Creating draft...\\nhttps://github.com/o/r/pull/42'); process.exit(0); }
@@ -139,6 +145,70 @@ test('Worktree: create enlaza rama, worktree, config y hook; remove limpia workt
   meta = await getMeta(t.id);
   assert.equal(meta.worktree_path, undefined, 'worktree_path debe borrarse');
   assert.equal(meta.branch, branch, 'la rama sigue enlazada');
+});
+
+test('Worktree: los hooks de husky se ejecutan en su sitio; la rama no se comparte entre IDs que solo difieren en mayúsculas', async () => {
+  const { dir, g } = tmpRepo();
+  // husky v9: core.hooksPath=.husky/_ y cada hook carga su ayudante con dirname "$0"; el script real vive en .husky/
+  const mark = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'af-husky-')), 'ran').replace(/\\/g, '/');
+  fs.mkdirSync(path.join(dir, '.husky', '_'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.husky', '_', 'h'), '#!/bin/sh\nn=$(basename "$0")\ns=$(dirname "$(dirname "$0")")/$n\n[ -f "$s" ] || exit 0\nsh -e "$s" "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, '.husky', '_', 'post-commit'), '#!/bin/sh\n. "$(dirname "$0")/h"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, '.husky', 'post-commit'), `echo husky > "${mark}"\n`);
+  assert.equal(g('config', 'core.hooksPath', '.husky/_').status, 0);
+
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const wdir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-dst-')), `wt-${t.id}`);
+  const c = wt(['create', t.id, '--dir', wdir], { agent: A.agent_id, cwd: dir });
+  assert.equal(c.code, 0, c.out);
+  assert.match(c.out, /extensions\.worktreeConfig/, 'avisa de que activa la config por worktree');
+  assert.match(c.out, /enlazados: post-commit/);
+  const hooks = gitIn(wdir, 'config', 'core.hooksPath').stdout.trim();
+  assert.ok(!fs.existsSync(path.join(hooks, 'h')), 'los ayudantes de husky no se copian');
+  // El envoltorio ejecuta el hook en .husky/_: su ayudante encuentra .husky/post-commit
+  const run = gitIn(wdir, 'hook', 'run', 'post-commit');
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(fs.readFileSync(mark, 'utf8').trim(), 'husky');
+  assert.equal(g('config', 'core.hooksPath').stdout.trim(), '.husky/_', 'el principal conserva su core.hooksPath');
+  assert.equal(g('config', `branch.story/${t.id.toLowerCase()}.agileforgeTask`).stdout.trim(), t.id, 'la rama queda marcada');
+
+  // Otra historia cuyo ID solo difiere en mayúsculas no hereda la rama ajena
+  const t2 = await newTask();
+  assert.equal((await api('POST', `tasks/${t2.id}/claim`, A)).status, 200);
+  // Colisión: la rama story/<id> ya está marcada por una historia con el mismo ID en otras mayúsculas
+  const b2 = `story/${t2.id.toLowerCase()}`;
+  g('branch', b2);
+  g('config', `branch.${b2}.agileforgeTask`, t2.id.toLowerCase() === t2.id ? `${t2.id}X` : t2.id.toLowerCase());
+  const col = wt(['create', t2.id, '--dir', path.join(path.dirname(wdir), 'col'), '--no-hook'], { agent: A.agent_id, cwd: dir });
+  assert.equal(col.code, 1, col.out);
+  assert.match(col.out, /es de la historia/);
+  assert.ok(!fs.existsSync(path.join(path.dirname(wdir), 'col')));
+});
+
+test('Worktree pr: --remote inexistente falla sin tocar gh; el remoto de la base se respeta', async () => {
+  const { dir, g } = repoWithOrigin();
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  const wdir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-dst-')), `wt-${t.id}`);
+  assert.equal(wt(['create', t.id, '--dir', wdir, '--no-hook'], { agent: A.agent_id, cwd: dir }).code, 0);
+  const gh = fakeGh('new');
+  const bad = wt(['pr', t.id, '--remote', 'nope'], { agent: A.agent_id, cwd: dir, gh: gh.file });
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /remoto 'nope' no existe/);
+  assert.equal(gh.calls().length, 0);
+
+  // La base sigue a 'fork': la rama se sube a ese remoto, no a origin
+  const fork = fs.mkdtempSync(path.join(os.tmpdir(), 'af-wt-fork-'));
+  assert.equal(spawnSync('git', ['init', '-q', '--bare', fork]).status, 0);
+  g('remote', 'add', 'fork', fork);
+  const base = (await getMeta(t.id)).base;
+  g('config', `branch.${base}.remote`, 'fork');
+  const p = wt(['pr', t.id], { agent: A.agent_id, cwd: dir, gh: gh.file });
+  assert.equal(p.code, 0, p.out);
+  const branch = `story/${t.id.toLowerCase()}`;
+  assert.equal(spawnSync('git', ['--git-dir', fork, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]).status, 0, 'la rama llega a fork');
+  assert.ok(gh.calls().some((c) => c.args[1] === 'list' && c.args.includes('--head')), 'busca el PR por rama de cabecera');
 });
 
 test('Worktree: --no-hook no instala el guard', async () => {
@@ -273,6 +343,76 @@ test('PR listo: cambiar pr_url o branch revoca pr_ready; link_git de otro agente
   const back = await action('update_task_status', { task_id: t2.id, status: 'revision', client: 'web' });
   assert.equal(back.status, 200, back.text);
   assert.equal((await getMeta(t2.id)).pr_ready, false);
+});
+
+test('Worktree ready: saca el PR de borrador; se niega con commits no aprobados; PR ya listo', async () => {
+  const link = (t, body) => api('POST', `tasks/${t.id}/git`, { ...A, ...body });
+  const complete = (t) => action('update_task_status', { task_id: t.id, status: 'completada', client: 'web' });
+
+  // Camino feliz: completada con el commit enlazado; gh pr view da esa cabeza
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  assert.equal((await link(t, { pr_url: 'https://github.com/o/r/pull/11', pr_draft: true, commit_sha: 'a'.repeat(40) })).status, 200);
+  assert.equal((await complete(t)).status, 200);
+  let meta = await getMeta(t.id);
+  assert.equal(meta.pr_ready_sha, 'a'.repeat(40));
+  process.env.AF_FAKE_HEAD = 'a'.repeat(40);
+  const gh = fakeGh('ready-sha');
+  const ok = wt(['ready', t.id], { agent: A.agent_id, gh: gh.file });
+  assert.equal(ok.code, 0, ok.out);
+  assert.ok(gh.calls().some((c) => c.args[1] === 'ready' && c.args[2] === 'https://github.com/o/r/pull/11'));
+  assert.equal((await getMeta(t.id)).pr_draft, false);
+
+  // El PR recibió commits después de aprobar: no se saca de borrador
+  const t2 = await newTask();
+  assert.equal((await api('POST', `tasks/${t2.id}/claim`, A)).status, 200);
+  assert.equal((await link(t2, { pr_url: 'https://github.com/o/r/pull/12', pr_draft: true, commit_sha: 'b'.repeat(40) })).status, 200);
+  assert.equal((await complete(t2)).status, 200);
+  process.env.AF_FAKE_HEAD = 'c'.repeat(40);
+  const gh2 = fakeGh('ready-sha');
+  const moved = wt(['ready', t2.id], { agent: A.agent_id, gh: gh2.file });
+  assert.equal(moved.code, 2, moved.out);
+  assert.match(moved.out, /commits que QA no aprobó/);
+  assert.ok(!gh2.calls().some((c) => c.args[1] === 'ready'), 'no ejecuta gh pr ready');
+  delete process.env.AF_FAKE_HEAD;
+
+  // Enlazar otro commit tras la aprobación revoca pr_ready (con el sha aprobado)
+  assert.equal((await link(t2, { commit_sha: 'c'.repeat(40) })).status, 200);
+  meta = await getMeta(t2.id);
+  assert.equal(meta.pr_ready, false);
+  assert.equal(meta.pr_ready_sha, undefined);
+
+  // El PR ya no es borrador en GitHub: no llama a gh pr ready y el tablero se pone al día
+  const t4 = await newTask();
+  assert.equal((await api('POST', `tasks/${t4.id}/claim`, A)).status, 200);
+  assert.equal((await link(t4, { pr_url: 'https://github.com/o/r/pull/15', pr_draft: true })).status, 200);
+  assert.equal((await complete(t4)).status, 200);
+  const gh4 = fakeGh('not-draft');
+  const done = wt(['ready', t4.id], { agent: A.agent_id, gh: gh4.file });
+  assert.equal(done.code, 0, done.out);
+  assert.match(done.out, /ya estaba listo/);
+  assert.ok(!gh4.calls().some((c) => c.args[1] === 'ready'));
+  assert.equal((await getMeta(t4.id)).pr_draft, false);
+});
+
+test('submit_for_review avisa del PR: rama sin PR o PR en borrador', async () => {
+  const t = await newTask();
+  assert.equal((await api('POST', `tasks/${t.id}/claim`, A)).status, 200);
+  assert.equal((await api('POST', `tasks/${t.id}/git`, { ...A, branch: `story/${t.id.toLowerCase()}` })).status, 200);
+  const ev = { files_changed: ['README.md'], tests_run: ['npm test: ok'], summary: 'Entrega de prueba con rama y sin PR enlazado' };
+  let r = await api('POST', `tasks/${t.id}/submit-review`, { ...A, evidence: ev });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.pr_url, null);
+  assert.match(r.json.pr_notice, /no tiene PR/);
+  assert.match(r.json.pr_notice, new RegExp(`worktree -- pr ${t.id}`));
+
+  const t2 = await newTask();
+  assert.equal((await api('POST', `tasks/${t2.id}/claim`, A)).status, 200);
+  assert.equal((await api('POST', `tasks/${t2.id}/git`, { ...A, pr_url: 'https://github.com/o/r/pull/21', pr_draft: true })).status, 200);
+  r = await api('POST', `tasks/${t2.id}/submit-review`, { ...A, evidence: ev });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.pr_draft, true);
+  assert.match(r.json.pr_notice, /en borrador/);
 });
 
 test('link_git clear: valida claves y no permite fijar y borrar el mismo campo', async () => {

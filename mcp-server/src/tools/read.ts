@@ -121,7 +121,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     }, (a) => run(() => c.get(`roles/${encodeURIComponent(a.role_id)}/brief`)));
 
     server.registerTool('export_agents', {
-      description: 'Exporta el equipo como AGENTS.md, Agent Skills (.agents/skills/*/SKILL.md) y una Agent Card A2A de descubrimiento (.agents/agileforge-team.json). Devuelve los archivos; escribirlos es decisión del agente.',
+      description: 'Exporta el equipo como AGENTS.md, Agent Skills (.agents/skills/*/SKILL.md) y una Agent Card A2A de descubrimiento (.agents/agileforge-team.json). Devuelve los archivos (rutas relativas a la raíz del repo) y en skipped los roles omitidos por nombre inválido o colisión. Para escribirlos en disco con rutas confinadas usa `npm run export-agents` en el repositorio.',
       inputSchema: {
         project: z.string().max(200).optional(),
         paths_only: z.boolean().default(false).describe('true = solo las rutas, sin contenido'),

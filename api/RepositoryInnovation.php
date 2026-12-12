@@ -593,6 +593,60 @@ trait RepositoryInnovation
      *  - warning: subtareas de la spec sin marcar como hechas.
      * $pdo permite calcularla dentro de una transacción en curso.
      */
+    /** Estados de una ADR: canónico => alias aceptados. Única lista para REST, MCP, deriva y avisos. */
+    public static function decisionStatuses(): array
+    {
+        return [
+            'proposed'   => ['proposed', 'propuesta', 'draft', 'borrador'],
+            'accepted'   => ['accepted', 'aceptada', 'aprobada'],
+            'superseded' => ['superseded', 'reemplazada', 'sustituida'],
+            'deprecated' => ['deprecated', 'obsoleta', 'derogada'],
+            'rejected'   => ['rejected', 'rechazada'],
+        ];
+    }
+
+    /** Estado canónico de una ADR o null si no es un estado conocido. */
+    public static function normalizeDecisionStatus(string $status): ?string
+    {
+        $s = strtolower(trim($status));
+        foreach (self::decisionStatuses() as $canon => $aliases) {
+            if (in_array($s, $aliases, true)) {
+                return $canon;
+            }
+        }
+        return null;
+    }
+
+    /** Una ADR en estos estados ya no respalda una spec. */
+    public static function decisionRetired(string $canon): bool
+    {
+        return in_array($canon, ['superseded', 'deprecated', 'rejected'], true);
+    }
+
+    /**
+     * Avisa en cada historia abierta del proyecto que cita la ADR cuando esta deja de estar vigente:
+     * evento spec_drift_detected en su actividad. Devuelve los ids avisados.
+     */
+    public function notifyDecisionDrift(string $decisionId, string $projectId, string $status, string $client = 'api'): array
+    {
+        $q = $this->db->prepare(
+            "SELECT DISTINCT t.id FROM tasks t,
+                    json_each(CASE WHEN json_valid(t.spec_json) THEN t.spec_json ELSE '{}' END, '$.decision_ids') j
+              WHERE COALESCE(NULLIF(t.project_id, ''), 'default') = ? AND t.status != 'completada' AND j.value = ?
+              ORDER BY t.id"
+        );
+        $q->execute([$projectId, $decisionId]);
+        $ids = array_map('strval', $q->fetchAll(PDO::FETCH_COLUMN));
+        foreach ($ids as $tid) {
+            $this->recordEvent($tid, null, 'spec_drift_detected', [
+                'decision_id' => $decisionId,
+                'status'      => $status,
+                'message'     => "La decisión {$decisionId} pasó a '{$status}': revisa la spec antes de entregar.",
+            ], $client);
+        }
+        return $ids;
+    }
+
     public function specDrift(string $id, ?PDO $pdo = null): ?array
     {
         $db = $pdo ?? $this->db;
@@ -612,24 +666,27 @@ trait RepositoryInnovation
         if ($ids) {
             $ph = implode(',', array_fill(0, count($ids), '?'));
             // Solo cuentan las ADR del proyecto de la historia: una ADR homónima de otro proyecto no la respalda.
-            $q = $db->prepare("SELECT id, code, title, status FROM decisions
-                                     WHERE COALESCE(NULLIF(project_id, ''), 'default') = ? AND (id IN ({$ph}) OR code IN ({$ph}))");
-            $q->execute(array_merge([$row['pid']], $ids, $ids));
+            // La spec cita códigos de ADR (code = id al registrarla).
+            $q = $db->prepare("SELECT code, title, status FROM decisions
+                                     WHERE COALESCE(NULLIF(project_id, ''), 'default') = ? AND code IN ({$ph})");
+            $q->execute(array_merge([$row['pid']], $ids));
             $found = [];
             foreach ($q->fetchAll() as $d) {
-                $found[(string)$d['id']] = $d;
-                if (!empty($d['code'])) {
-                    $found[(string)$d['code']] = $d;
-                }
+                $found[(string)$d['code']] = $d;
             }
             foreach ($ids as $did) {
                 $d = $found[$did] ?? null;
                 if ($d === null) {
                     $issues[] = ['severity' => 'error', 'type' => 'decision_missing', 'decision_id' => $did, 'message' => "La spec cita la decisión {$did}, que no existe."];
-                } elseif (in_array(strtolower((string)$d['status']), ['superseded', 'deprecated', 'rejected', 'reemplazada', 'obsoleta', 'rechazada'], true)) {
-                    $issues[] = ['severity' => 'error', 'type' => 'decision_not_current', 'decision_id' => $did, 'message' => "La decisión {$did} ({$d['title']}) está '{$d['status']}': revisa la spec."];
-                } elseif (in_array(strtolower((string)$d['status']), ['proposed', 'propuesta', 'draft', 'borrador'], true)) {
-                    $issues[] = ['severity' => 'warning', 'type' => 'decision_not_accepted', 'decision_id' => $did, 'message' => "La decisión {$did} ({$d['title']}) aún no está aceptada ('{$d['status']}')."];
+                    continue;
+                }
+                $canon = self::normalizeDecisionStatus((string)$d['status']);
+                if ($canon === null) {
+                    $issues[] = ['severity' => 'warning', 'type' => 'decision_status_unknown', 'decision_id' => $did, 'message' => "La decisión {$did} ({$d['title']}) tiene un estado desconocido ('{$d['status']}')."];
+                } elseif (self::decisionRetired($canon)) {
+                    $issues[] = ['severity' => 'error', 'type' => 'decision_not_current', 'decision_id' => $did, 'status' => $canon, 'message' => "La decisión {$did} ({$d['title']}) está '{$canon}': revisa la spec."];
+                } elseif ($canon === 'proposed') {
+                    $issues[] = ['severity' => 'warning', 'type' => 'decision_not_accepted', 'decision_id' => $did, 'message' => "La decisión {$did} ({$d['title']}) aún no está aceptada ('{$canon}')."];
                 }
             }
         }
@@ -883,7 +940,8 @@ trait RepositoryInnovation
      * herramientas usadas, errores, duración total y coste/tokens reportados para la historia.
      * El resumen se agrega en SQL sobre todos los spans; el export lleva los raíz y los hijos más recientes
      * hasta traceSpanLimit() y marca `truncated` si quedaron fuera.
-     * Códigos OTel: kind INTERNAL (1) para todos (las herramientas MCP corren en el proceso del agente);
+     * Códigos OTel: kind SERVER (2) para las llamadas tools/call (el servidor MCP atiende la petición del host,
+     * como pide la convención semántica de MCP) e INTERNAL (1) para el raíz invoke_agent;
      * status UNSET (0) si salió bien y ERROR (2) si falló, como pide la especificación para la instrumentación.
      */
     public function getTrace(string $taskId, string $projectId): array
@@ -891,9 +949,12 @@ trait RepositoryInnovation
         // project_id NULL: spans anteriores a la columna (ya validados contra la historia al purgar huérfanos).
         $scope = "task_id = ? AND (project_id = ? OR project_id IS NULL)";
         $args = [$taskId, $projectId];
-        $agg = $this->db->prepare("SELECT COUNT(*) AS n, MIN(CAST(start_ns AS INTEGER)) AS s, MAX(CAST(end_ns AS INTEGER)) AS e FROM agent_spans WHERE {$scope}");
+        // wall_ms suma la duración de cada trace (sesión): las horas entre sesiones no cuentan como trabajo.
+        $agg = $this->db->prepare("SELECT COALESCE(SUM(n), 0) AS n, COALESCE(SUM(e - s), 0) AS wall_ns FROM (
+                                       SELECT COUNT(*) AS n, MIN(CAST(start_ns AS INTEGER)) AS s, MAX(CAST(end_ns AS INTEGER)) AS e
+                                       FROM agent_spans WHERE {$scope} GROUP BY trace_id)");
         $agg->execute($args);
-        $tot = $agg->fetch() ?: ['n' => 0, 's' => null, 'e' => null];
+        $tot = $agg->fetch() ?: ['n' => 0, 'wall_ns' => 0];
         $byToolStmt = $this->db->prepare("SELECT COALESCE(json_extract(attributes_json, '$.\"gen_ai.tool.name\"'), name) AS tool,
                                                  COUNT(*) AS calls,
                                                  SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors,
@@ -938,7 +999,7 @@ trait RepositoryInnovation
                 'spanId'            => $r['span_id'],
                 'parentSpanId'      => $r['parent_span_id'],
                 'name'              => $r['name'],
-                'kind'              => 1,
+                'kind'              => isset($attrs['mcp.method.name']) ? 2 : 1,
                 'startTimeUnixNano' => $r['start_ns'],
                 'endTimeUnixNano'   => $r['end_ns'],
                 'attributes'        => $otAttrs,
@@ -955,7 +1016,7 @@ trait RepositoryInnovation
                 'spans'         => $total,
                 'tool_calls'    => array_sum(array_column($byTool, 'calls')),
                 'errors'        => $errors,
-                'wall_ms'       => $tot['s'] === null ? 0 : (int)round(((int)$tot['e'] - (int)$tot['s']) / 1e6),
+                'wall_ms'       => (int)round((int)$tot['wall_ns'] / 1e6),
                 'tools'         => $byTool,
                 'input_tokens'  => (int)$usage['i'],
                 'output_tokens' => (int)$usage['o'],
@@ -1004,15 +1065,18 @@ trait RepositoryInnovation
         sort($ids);
         $roles = [];
         $usedSlugs = [];
+        $skipped = [];
         foreach ($ids as $id) {
             $id = (string)$id;
             $r = $dbRows[$id] ?? [];
             $def = $registry->get($id) ?? [];
             $slug = self::skillName($id);
             if ($slug === '' || isset($usedSlugs[$slug])) {
-                continue; // nombre no representable o duplicado tras normalizar: no se exporta un SKILL.md inválido
+                // Nombre no representable o duplicado tras normalizar: no se exporta un SKILL.md inválido, pero se informa
+                $skipped[] = ['id' => $id, 'slug' => $slug, 'reason' => $slug === '' ? 'invalid_name' : 'slug_collision', 'collides_with' => $slug === '' ? null : $usedSlugs[$slug]];
+                continue;
             }
-            $usedSlugs[$slug] = true;
+            $usedSlugs[$slug] = $id;
             $skills = json_decode((string)($r['assigned_skills_json'] ?? '[]'), true);
             $skills = is_array($skills) ? $skills : [];
             $roles[] = [
@@ -1030,7 +1094,8 @@ trait RepositoryInnovation
         $files = [];
 
         $md = "# AGENTS.md — " . self::mdCell($pname) . "\n\n"
-            . "> Generado por AgileForge (" . gmdate('Y-m-d') . "). Fuente de verdad: el tablero; regenera este archivo tras cambiar el equipo.\n\n"
+            . "> Generado por AgileForge. Fuente de verdad: el tablero; regenera este archivo (`npm run export-agents`) tras cambiar el equipo.\n\n"
+            . self::projectCommandsSection((string)($project['path'] ?? ''))
             . "## Cómo trabajar en este repositorio\n\n"
             . "1. Toma trabajo del tablero AgileForge (MCP `agileforge`): `claim_next_task` o `claim_task`; no edites sin historia tomada.\n"
             . "2. Antes de tocar archivos, resérvalos con `reserve_files`; el hook `guard-leases` bloquea commits sobre archivos reservados por otro agente.\n"
@@ -1039,7 +1104,7 @@ trait RepositoryInnovation
             . "5. Entrega con `submit_for_review` y evidencia de la DoD; QA dictamina con `review_task`.\n\n"
             . "## Equipo\n\n| Rol | Nombre | Especialidad | Capacidades |\n|---|---|---|---|\n";
         foreach ($roles as $r) {
-            $md .= '| `' . $r['id'] . '` | ' . self::mdCell($r['name']) . ' | ' . self::mdCell($r['specialty'] ?: $r['description']) . ' | ' . self::mdCell(implode(', ', $r['capabilities'])) . " |\n";
+            $md .= '| ' . self::mdCell($r['id']) . ' | ' . self::mdCell($r['name']) . ' | ' . self::mdCell($r['specialty'] ?: $r['description']) . ' | ' . self::mdCell(implode(', ', $r['capabilities'])) . " |\n";
         }
         $files[] = ['path' => 'AGENTS.md', 'content' => $md];
 
@@ -1068,7 +1133,6 @@ trait RepositoryInnovation
         }
 
         $card = [
-            'protocolVersion'    => '0.3.0',
             'name'               => "AgileForge — {$pname}",
             'description'        => 'Equipo de agentes del proyecto ' . $pname . ' coordinado en el tablero AgileForge. Tarjeta de descubrimiento: el trabajo se encarga por el MCP o la API REST del tablero, no por un endpoint A2A.',
             'version'            => self::appVersion(),
@@ -1079,7 +1143,7 @@ trait RepositoryInnovation
             'skills'             => $cardSkills,
         ];
         $files[] = ['path' => '.agents/agileforge-team.json', 'content' => json_encode($card, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n"];
-        return ['project_id' => $project['id'] ?? 'default', 'roles' => count($roles), 'files' => $files];
+        return ['project_id' => $project['id'] ?? 'default', 'roles' => count($roles), 'files' => $files, 'skipped' => $skipped];
     }
 
     /** Versión de AgileForge según package.json (una sola fuente); '0.0.0' si no se puede leer. */
@@ -1102,9 +1166,54 @@ trait RepositoryInnovation
         return $s;
     }
 
-    private static function mdCell(string $s): string
+    /** Texto seguro dentro de una celda de tabla Markdown: escapa la sintaxis inline y aplana saltos de línea. */
+    public static function mdCell(string $s): string
     {
-        return str_replace(['|', "\n", "\r"], ['\\|', ' ', ''], mb_substr($s, 0, 200));
+        $s = str_replace(["\r\n", "\r", "\n"], ' ', mb_substr($s, 0, 200));
+        return (string)preg_replace('/([\\\\`*_\[\]<>|#!~])/', '\\\\$1', $s);
+    }
+
+    /**
+     * Sección «Comandos y estilo» de AGENTS.md a partir del repositorio del proyecto: scripts de package.json y
+     * composer.json, y archivos de estilo y reglas presentes. Solo lee archivos pequeños y conocidos.
+     */
+    public static function projectCommandsSection(string $repoPath): string
+    {
+        $repoPath = rtrim($repoPath, "/\\");
+        $commands = [];
+        $styles = [];
+        if ($repoPath !== '' && is_dir($repoPath)) {
+            foreach (['package.json' => 'npm run', 'composer.json' => 'composer run'] as $file => $runner) {
+                $full = $repoPath . DIRECTORY_SEPARATOR . $file;
+                if (!is_file($full) || !is_readable($full) || filesize($full) > 512 * 1024) {
+                    continue;
+                }
+                $json = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', (string)file_get_contents($full)), true);
+                $scripts = is_array($json) && is_array($json['scripts'] ?? null) ? $json['scripts'] : [];
+                foreach (array_slice($scripts, 0, 30, true) as $name => $cmd) {
+                    if (!is_string($name) || !preg_match('/^[A-Za-z0-9:._\-]{1,60}$/', $name)) {
+                        continue;
+                    }
+                    $cmdText = is_array($cmd) ? implode(' && ', array_filter($cmd, 'is_string')) : (string)$cmd;
+                    $commands[] = '| `' . $runner . ' ' . $name . '` | ' . self::mdCell($cmdText) . ' |';
+                }
+            }
+            foreach (['CLAUDE.md', 'CONTRIBUTING.md', '.editorconfig', '.prettierrc', '.prettierrc.json', 'eslint.config.js', 'eslint.config.mjs', '.eslintrc.json', 'tsconfig.json', 'phpcs.xml', 'phpcs.xml.dist', 'phpstan.neon', 'pyproject.toml', 'ruff.toml'] as $f) {
+                if (is_file($repoPath . DIRECTORY_SEPARATOR . $f)) {
+                    $styles[] = '`' . $f . '`';
+                }
+            }
+        }
+        $out = "## Comandos del proyecto\n\n";
+        if ($commands) {
+            $out .= "Ejecuta las pruebas antes de entregar; usa estos comandos tal cual.\n\n| Comando | Hace |\n|---|---|\n" . implode("\n", $commands) . "\n\n";
+        } else {
+            $out .= "No se detectaron scripts (package.json / composer.json) en la ruta del proyecto. Añade aquí cómo compilar, probar y lanzar.\n\n";
+        }
+        $out .= "## Estilo y reglas\n\n"
+            . ($styles ? 'Sigue la configuración del repositorio: ' . implode(', ', $styles) . ".\n" : "No se detectaron archivos de estilo; sigue las convenciones del código existente.\n")
+            . "Valida toda entrada en el servidor, usa consultas preparadas y no subas secretos al repositorio.\n\n";
+        return $out;
     }
 
     /**
@@ -1164,9 +1273,11 @@ trait RepositoryInnovation
         $meta['pr_ready'] = true;
         $meta['pr_ready_by'] = $by;
         $meta['pr_ready_url'] = $meta['pr_url']; // el PR exacto que QA dio por bueno
+        // y el commit (si se enlazó): worktree ready se niega si la cabeza del PR ya no es esa
+        $meta['pr_ready_sha'] = isset($meta['commit_sha']) && is_string($meta['commit_sha']) ? $meta['commit_sha'] : null;
         $meta['pr_ready_at'] = gmdate('Y-m-d\TH:i:s\Z');
         $this->writeGitMeta($pdo, $id, $meta);
-        $this->insertEvent($pdo, $id, $by, $client, 'pr_ready', ['pr_url' => $meta['pr_url']]);
+        $this->insertEvent($pdo, $id, $by, $client, 'pr_ready', ['pr_url' => $meta['pr_url'], 'commit_sha' => $meta['pr_ready_sha'], 'draft' => !empty($meta['pr_draft'])]);
         return true;
     }
 
@@ -1181,7 +1292,7 @@ trait RepositoryInnovation
             return false;
         }
         $meta['pr_ready'] = false;
-        unset($meta['pr_ready_by'], $meta['pr_ready_at'], $meta['pr_ready_url']);
+        unset($meta['pr_ready_by'], $meta['pr_ready_at'], $meta['pr_ready_url'], $meta['pr_ready_sha']);
         $this->writeGitMeta($pdo, $id, $meta);
         $this->insertEvent($pdo, $id, $by, $client, 'pr_ready_revoked', ['pr_url' => $meta['pr_url'] ?? null, 'reason' => $reason]);
         return true;

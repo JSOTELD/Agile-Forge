@@ -7,12 +7,15 @@
  *       Fija `git config --worktree agileforge.task US-12` y `agileforge.project`, y apunta core.hooksPath del
  *       worktree a una carpeta propia (dentro de su git-dir) donde instala el guard de reservas (pre-commit): solo
  *       los commits de esa carpeta se comprueban contra las reservas de la historia; el repositorio principal y los
- *       demás worktrees no se tocan. Los hooks que ya tuviera el repositorio se copian para no perderlos.
+ *       demás worktrees no se tocan. Los hooks que ya tuviera el repositorio (también husky y similares, que
+ *       resuelven rutas a partir de su propia ubicación) se enlazan con un envoltorio que los ejecuta en su sitio.
+ *       La rama queda marcada con la historia (branch.<rama>.agileforgeTask): otra historia cuyo ID solo difiera en
+ *       mayúsculas no puede reutilizarla.
  *       La historia debe estar tomada (en_progreso) y, si se conoce el agente (AGILEFORGE_AGENT_ID), por ese agente.
  *       --base queda guardada en git_meta.base y es la rama destino del PR.
  *       Si el enlace con el tablero falla, deshace el worktree y la rama recién creada.
- *   npm run worktree -- pr US-12
- *       Sube la rama y abre un PR en BORRADOR con gh; lo enlaza a la historia (pr_url, pr_draft: true). Si la rama
+ *   npm run worktree -- pr US-12 [--remote origin]
+ *       Sube la rama al remoto (--remote, o el de branch.<base>.remote, o origin) y abre un PR en BORRADOR con gh; lo enlaza a la historia (pr_url, pr_draft: true). Si la rama
  *       ya tiene un PR abierto en GitHub, lo reutiliza. Solo con la historia en en_progreso o revision y tomada por ti.
  *   npm run worktree -- ready US-12
  *       Si QA aprobó ese mismo PR (git_meta.pr_ready y pr_ready_url == pr_url), lo saca de borrador. Idempotente.
@@ -33,10 +36,14 @@ import { loadConnection, call } from './lib/af-api.mjs';
 
 const COMMANDS = ['create', 'pr', 'ready', 'status', 'remove'];
 const PR_URL = /https?:\/\/\S+\/pull\/\d+/;
+/** Hooks de cliente que git ejecuta: solo esos se enlazan (no ayudantes como .husky/_/h ni los .sample). */
+const GIT_HOOKS = ['applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg',
+  'commit-msg', 'post-commit', 'pre-rebase', 'post-checkout', 'post-merge', 'pre-push', 'pre-auto-gc', 'post-rewrite',
+  'reference-transaction', 'push-to-checkout', 'post-index-change', 'fsmonitor-watchman', 'sendemail-validate'];
 const USAGE = `Uso: npm run worktree -- <${COMMANDS.join('|')}> <ID-historia> [opciones]
 
   create US-12 [--base main] [--dir ../wt-US-12] [--no-hook]
-  pr     US-12
+  pr     US-12 [--remote origin]   (de nuevo: sube commits nuevos y actualiza el commit enlazado)
   ready  US-12
   status US-12
   remove US-12 [--force]`;
@@ -53,14 +60,14 @@ const fail = (msg, code = 1) => {
 
 /** Interpreta argv: comando, ID y opciones conocidas. Lanza CliError ante opciones desconocidas. */
 export function parseArgs(argv) {
-  const out = { cmd: null, id: null, base: null, dir: null, force: false, hook: true, help: false };
+  const out = { cmd: null, id: null, base: null, dir: null, remote: null, force: false, hook: true, help: false };
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--help' || a === '-h') out.help = true;
     else if (a === '--force') out.force = true;
     else if (a === '--no-hook') out.hook = false;
-    else if (a === '--base' || a === '--dir') {
+    else if (a === '--base' || a === '--dir' || a === '--remote') {
       const v = argv[i + 1];
       if (!v || v.startsWith('--')) fail(`${a} necesita un valor.\n${USAGE}`);
       out[a.slice(2)] = v;
@@ -184,18 +191,22 @@ async function main(argv) {
     if (!gitDir.ok) return { ok: false, why: gitDir.err };
     const hooksDir = path.join(gitDir.out, 'hooks');
     fs.mkdirSync(hooksDir, { recursive: true });
-    // Hooks ya existentes del repositorio (sin los .sample): se copian para que el worktree no los pierda
+    // Hooks ya existentes del repositorio: un envoltorio los ejecuta en su carpeta original. Copiarlos rompería
+    // los que localizan sus ayudantes a partir de su propia ruta ($0), como husky (.husky/_/h).
     const shared = run('git', ['config', '--get', 'core.hooksPath'], { cwd: top, allowFail: true });
     const src = shared.ok && shared.out ? path.resolve(top, shared.out) : common.ok ? path.join(common.out, 'hooks') : null;
+    const wrapped = [];
     if (src && fs.existsSync(src) && !samePath(src, hooksDir)) {
       for (const f of fs.readdirSync(src)) {
         const from = path.join(src, f);
-        if (f.endsWith('.sample') || !fs.statSync(from).isFile()) continue;
-        fs.copyFileSync(from, path.join(hooksDir, f));
+        if (!GIT_HOOKS.includes(f) || !fs.statSync(from).isFile()) continue;
+        const target = from.replace(/\\/g, '/').replace(/["$`\\]/g, '\\$&');
+        fs.writeFileSync(path.join(hooksDir, f), `#!/bin/sh\n# agileforge: hook del repositorio\nexec "${target}" "$@"\n`, { mode: 0o755 });
+        wrapped.push(f);
       }
     }
     const set = run('git', ['config', '--worktree', 'core.hooksPath', hooksDir.replace(/\\/g, '/')], { cwd: dir, allowFail: true });
-    return set.ok ? { ok: true, hooksDir } : { ok: false, why: set.err };
+    return set.ok ? { ok: true, hooksDir, wrapped } : { ok: false, why: set.err };
   }
 
   async function create() {
@@ -209,6 +220,9 @@ async function main(argv) {
       fail(`--base ${o.base} no existe en este repositorio.`);
     }
     const exists = run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true }).ok;
+    // story/<id en minúsculas>: US-12 y us-12 comparten rama. La marca de la rama dice de qué historia es.
+    const owner = exists ? run('git', ['config', '--get', `branch.${branch}.agileforgeTask`], { allowFail: true }).out : '';
+    if (owner && owner !== id) fail(`La rama ${branch} es de la historia ${owner}, no de ${id}: no se reutiliza.`);
     if (exists) run('git', ['worktree', 'add', dir, branch]);
     else run('git', ['worktree', 'add', '-b', branch, dir, base]);
 
@@ -223,9 +237,18 @@ async function main(argv) {
     if (target) meta.base = target;
     const err = await linkGit(meta);
     if (err) rollback(`El tablero no aceptó el enlace (${err}).`);
+    run('git', ['config', `branch.${branch}.agileforgeTask`, id], { allowFail: true });
 
     // Config por worktree: cada carpeta sabe su historia y su proyecto sin pisar a las demás
-    const cfg = run('git', ['config', 'extensions.worktreeConfig', 'true'], { allowFail: true });
+    const hadWtCfg = run('git', ['config', '--bool', '--get', 'extensions.worktreeConfig'], { allowFail: true }).out === 'true';
+    const cfg = hadWtCfg ? { ok: true } : run('git', ['config', 'extensions.worktreeConfig', 'true'], { allowFail: true });
+    if (cfg.ok && !hadWtCfg) {
+      console.warn('! Se activó extensions.worktreeConfig en la config del repositorio (git >= 2.20): cada worktree tiene su config.worktree.');
+      console.warn('  Herramientas con un git más antiguo dejarán de abrir el repositorio. Se desactiva con: git config --unset extensions.worktreeConfig');
+      if (run('git', ['config', '--get', 'core.worktree'], { allowFail: true }).out) {
+        console.warn('! core.worktree está en la config compartida: muévela a config.worktree del principal (git help worktree).');
+      }
+    }
     if (!cfg.ok) console.warn(`! No se pudo activar extensions.worktreeConfig (${cfg.err}): la config por worktree no está disponible.`);
     const set = cfg.ok && run('git', ['config', '--worktree', 'agileforge.task', id], { cwd: dir, allowFail: true });
     if (!set || !set.ok) console.warn(`! No se pudo fijar agileforge.task en el worktree; usa AGILEFORGE_TASK_ID=${id}.`);
@@ -239,7 +262,8 @@ async function main(argv) {
       else {
         const guard = path.join(path.dirname(fileURLToPath(import.meta.url)), 'guard-leases.mjs');
         const h = spawnSync(process.execPath, [guard, '--install'], { cwd: dir, encoding: 'utf8' });
-        hook = h.status === 0 ? `guard de reservas activo (pre-commit en ${wh.hooksDir})` : `no se pudo instalar: ${(h.stderr || h.stdout || '').trim()}`;
+        const extra = wh.wrapped.length ? `; hooks del repositorio enlazados: ${wh.wrapped.join(', ')}` : '';
+        hook = h.status === 0 ? `guard de reservas activo (pre-commit en ${wh.hooksDir}${extra})` : `no se pudo instalar: ${(h.stderr || h.stdout || '').trim()}`;
       }
     }
 
@@ -251,27 +275,48 @@ async function main(argv) {
     return 0;
   }
 
+  /** Remoto al que se sube la rama: --remote, el de la rama base (branch.<base>.remote) u origin. Debe existir. */
+  function pushRemote(meta, cwd) {
+    const target = prBase(meta.base);
+    const fromBase = target ? run('git', ['config', '--get', `branch.${target}.remote`], { cwd, allowFail: true }).out : '';
+    const remote = o.remote || (fromBase && fromBase !== '.' ? fromBase : 'origin');
+    if (!run('git', ['remote', 'get-url', remote], { cwd, allowFail: true }).ok) {
+      fail(`El remoto '${remote}' no existe en este repositorio. Indica otro con --remote <nombre>.`);
+    }
+    return remote;
+  }
+
   async function pr() {
     const task = await getTask();
     requireOwn(task, ['en_progreso', 'revision'], 'abrir su PR');
     const meta = gitMeta(task);
+    const cwd = meta.worktree_path && fs.existsSync(meta.worktree_path) ? meta.worktree_path : top;
+    const remote = pushRemote(meta, cwd);
+    run('git', ['push', '-u', remote, branch], { cwd });
+    // commit_sha: el commit que QA verá. ready lo compara con la cabeza real del PR.
+    const sha = run('git', ['rev-parse', branch], { cwd }).out;
     if (meta.pr_url) {
-      console.log(`· ${id} ya tiene PR: ${meta.pr_url}`);
+      // Ya hay PR: solo se suben los commits nuevos y se actualiza el commit enlazado
+      if (sha !== meta.commit_sha) {
+        const err = await linkGit({ commit_sha: sha });
+        if (err) fail(`Rama subida, pero no se pudo actualizar el commit de ${id}: ${err}.`);
+      }
+      console.log(`· ${id} ya tiene PR: ${meta.pr_url} (rama subida, commit ${sha.slice(0, 12)})`);
       return 0;
     }
-    const cwd = meta.worktree_path && fs.existsSync(meta.worktree_path) ? meta.worktree_path : top;
-    run('git', ['push', '-u', 'origin', branch], { cwd });
-    // Si la rama ya tiene un PR (abierto a mano o en un intento anterior), se enlaza ese en lugar de crear otro
-    const existing = run('gh', ['pr', 'view', branch, '--json', 'url,isDraft,state'], { cwd, allowFail: true });
+    // Si la rama ya tiene un PR abierto (a mano o en un intento anterior), se enlaza ese en lugar de crear otro.
+    // pr list --head busca por rama de cabecera; pr view <rama> podría resolver otra cosa (un número o una URL).
+    const existing = run('gh', ['pr', 'list', '--head', branch, '--state', 'open', '--json', 'url,isDraft,state', '--limit', '1'], { cwd, allowFail: true });
     if (existing.ok) {
       let info = null;
       try {
-        info = JSON.parse(existing.out);
+        const list = JSON.parse(existing.out || '[]');
+        info = Array.isArray(list) ? list[0] || null : null;
       } catch {
         info = null;
       }
       if (info?.url && info.state !== 'CLOSED' && info.state !== 'MERGED' && PR_URL.test(info.url)) {
-        const err = await linkGit({ pr_url: info.url, pr_draft: info.isDraft !== false });
+        const err = await linkGit({ pr_url: info.url, pr_draft: info.isDraft !== false, commit_sha: sha });
         if (err) fail(`La rama ya tiene PR (${info.url}) pero no se pudo enlazar a ${id}: ${err}.`);
         console.log(`✓ PR existente enlazado a ${id}: ${info.url}${info.isDraft === false ? '' : ' (borrador)'}`);
         return 0;
@@ -291,7 +336,7 @@ async function main(argv) {
     const out = run('gh', args, { cwd, input: body }).out;
     const url = (out.match(PR_URL) || [])[0];
     if (!url) fail(`gh no devolvió la URL del PR:\n  ${out}`);
-    const err = await linkGit({ pr_url: url, pr_draft: true });
+    const err = await linkGit({ pr_url: url, pr_draft: true, commit_sha: sha });
     if (err) fail(`PR creado (${url}) pero no se pudo enlazar a ${id}: ${err}. Enlázalo con link_git.`);
     console.log(`✓ PR borrador enlazado a ${id}: ${url}`);
     return 0;
@@ -305,15 +350,22 @@ async function main(argv) {
     if (meta.pr_ready_url !== meta.pr_url) {
       fail(`QA aprobó otro PR (${meta.pr_ready_url || 'ninguno'}), no ${meta.pr_url}: vuelve a pedir revisión.`, 2);
     }
-    const view = run('gh', ['pr', 'view', meta.pr_url, '--json', 'isDraft'], { allowFail: true });
-    let isDraft = true;
+    const view = run('gh', ['pr', 'view', meta.pr_url, '--json', 'isDraft,headRefOid'], { allowFail: true });
+    let info = {};
     try {
-      isDraft = view.ok ? JSON.parse(view.out).isDraft !== false : true;
+      info = view.ok ? JSON.parse(view.out) || {} : {};
     } catch {
-      isDraft = true;
+      info = {};
+    }
+    const isDraft = info.isDraft !== false;
+    // QA aprobó un commit concreto: si el PR recibió commits después, esos no están revisados
+    if (meta.pr_ready_sha && info.headRefOid && info.headRefOid !== meta.pr_ready_sha) {
+      fail(`El PR tiene commits que QA no aprobó (aprobado ${meta.pr_ready_sha.slice(0, 12)}, PR en ${info.headRefOid.slice(0, 12)}). `
+        + `Ejecuta npm run worktree -- pr ${id} y vuelve a pedir revisión.`, 2);
     }
     if (!isDraft) {
-      if (meta.pr_draft) await linkGit({ pr_url: meta.pr_url, pr_draft: false });
+      const err = meta.pr_draft ? await linkGit({ pr_url: meta.pr_url, pr_draft: false }) : null;
+      if (err) console.error(`⚠ El PR ya estaba listo en GitHub, pero el tablero no se actualizó: ${err}`);
       console.log(`· El PR ya estaba listo para revisión: ${meta.pr_url}`);
       return 0;
     }

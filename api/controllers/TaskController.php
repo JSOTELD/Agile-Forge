@@ -281,6 +281,11 @@ class TaskController
             $extra = array_intersect_key($res, array_flip(['reason', 'budget', 'blockers']));
             Bootstrap::jsonResponse(['error' => $res['error']] + $extra, $res['code'] ?? 400);
         }
+        // La deriva se avisa al tomar la historia, no solo al entregarla
+        $drift = $this->repo->specDrift($id);
+        if ($drift !== null && !$drift['ok']) {
+            $res['spec_drift'] = $drift;
+        }
 
         Bootstrap::jsonResponse($res);
     }
@@ -404,7 +409,11 @@ class TaskController
         // salvo que el agente la reconozca de forma explícita y razonada; el reconocimiento viaja en la evidencia para QA.
         $drift = $this->repo->specDrift($id);
         if ($drift !== null && !$drift['ok']) {
-            $ack = trim((string)($evidence['acknowledge_drift'] ?? ''));
+            $rawAck = $evidence['acknowledge_drift'] ?? '';
+            if (!is_string($rawAck)) {
+                Bootstrap::fail('evidence.acknowledge_drift debe ser texto.', 422);
+            }
+            $ack = trim($rawAck);
             if (mb_strlen($ack) < 20) {
                 Bootstrap::fail('La spec de la historia tiene deriva: corrígela (set_task_spec / submit_plan) o reconócela con evidence.acknowledge_drift (motivo de al menos 20 caracteres).', 409, ['reason' => 'spec_drift', 'spec_drift' => $drift]);
             }
@@ -469,6 +478,9 @@ class TaskController
         if (!empty($evidence['usage']) && is_array($evidence['usage'])) {
             $this->repo->recordExternalUsage($evidence['usage'] + ['task_id' => $id, 'role_key' => $roleKey, 'context_source' => 'mcp_submit']);
         }
+        $git = $this->repo->getTask($id)['git_meta'] ?? null;
+        $git = is_string($git) ? json_decode($git, true) : $git;
+        $git = is_array($git) ? $git : [];
         Bootstrap::jsonResponse([
             'success'          => true,
             'task_id'          => $id,
@@ -476,7 +488,24 @@ class TaskController
             'git_verification' => $evidence['git_verification'] ?? null,
             'qa_requested'     => true,
             'spec_drift'       => $this->repo->specDrift($id),
+            'pr_url'           => $git['pr_url'] ?? null,
+            'pr_draft'         => isset($git['pr_url']) ? !empty($git['pr_draft']) : null,
+            'pr_notice'        => $this->prNoticeOnSubmit($id, $git),
         ]);
+    }
+
+    /** Qué falta en el PR de la historia al entregarla: QA revisa el diff del PR, no solo la evidencia. */
+    private function prNoticeOnSubmit(string $id, array $git): ?string
+    {
+        if (!empty($git['pr_url'])) {
+            return 'PR ' . $git['pr_url'] . (!empty($git['pr_draft']) ? ' en borrador' : '')
+                . ': si hiciste commits después de abrirlo, súbelos con npm run worktree -- pr ' . $id
+                . '. Tras la aprobación de QA sale de borrador con npm run worktree -- ready ' . $id . '.';
+        }
+        if (!empty($git['branch'])) {
+            return 'La rama ' . $git['branch'] . ' no tiene PR: ábrelo en borrador con npm run worktree -- pr ' . $id . ' para que QA revise el diff.';
+        }
+        return null;
     }
 
     /** Revisión de una historia: ver TaskReviewService::review (ADR-004, RFC-002). */

@@ -13,7 +13,7 @@ function esc(s) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
 }
-function renderBoardHtml(overview, leasesData) {
+export function renderBoardHtml(overview, leasesData) {
     const project = overview?.project?.name || 'AgileForge';
     const sprint = overview?.sprint?.name || 'Sprint activo';
     const tasks = Array.isArray(overview?.tasks) ? overview.tasks : [];
@@ -47,33 +47,9 @@ function renderBoardHtml(overview, leasesData) {
     const leasesHtml = leases.length
         ? `<section class="leases"><strong>Reservas activas (${leases.length}):</strong> ${leases.map((l) => `<code>${esc(l.file_path)}</code> (${esc(l.task_id)}/${esc(l.role_key)})`).join(' · ')}</section>`
         : '';
-    return `<!doctype html>
-<html lang="es">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>${esc(project)} — AgileForge MCP App</title>
-<style>
-  :root{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;--bd:#334155;--ac:#38bdf8}
-  @media(prefers-color-scheme:light){:root{--bg:#f8fafc;--card:#fff;--fg:#0f172a;--mut:#475569;--bd:#cbd5e1;--ac:#0284c7}}
-  *{box-sizing:border-box}body{margin:0;padding:14px;font:13px/1.4 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
-  .top{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
-  h1{margin:0;font-size:15px} .sub{color:var(--mut);font-size:12px}
-  input{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;min-width:200px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
-  .col{background:color-mix(in srgb,var(--card) 65%,transparent);border:1px solid var(--bd);border-radius:8px;padding:8px}
-  .col header{display:flex;justify-content:space-between;font-weight:600;margin-bottom:8px;font-size:12px;text-transform:uppercase;color:var(--mut)}
-  .card{background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:8px;margin-bottom:8px}
-  .cid{font-size: 12px;color:var(--ac);font-weight:600}.ctitle{margin:3px 0 6px;font-weight:500}
-  .badges{display:flex;flex-wrap:wrap;gap:4px}.b{font-size:12px;padding:2px 6px;border-radius:999px;border:1px solid var(--bd);color:var(--mut)}
-  .p-critica{border-color:#ef4444;color:#ef4444}.p-alta{border-color:#f59e0b;color:#f59e0b}.lock{border-color:#a855f7;color:#c084fc}
-  .empty{color:var(--mut);font-size:12px;padding:8px 2px}.leases{margin-top:10px;padding:8px;border:1px solid var(--bd);border-radius:6px;font-size:12px;color:var(--mut)}
-</style>
-</head>
-<body>
-  <div class="top">
+    const body = `<div class="top">
     <div><h1>${esc(project)}</h1><div class="sub">${esc(sprint)} · ${tasks.length} historias</div></div>
-    <input id="q" type="search" placeholder="Filtrar por ID, título o rol..." />
+    <div><label class="vh" for="q">Filtrar historias</label><input id="q" type="search" placeholder="Filtrar por ID, título o rol..." /></div>
   </div>
   <main class="grid">${columnsHtml}</main>
   ${leasesHtml}
@@ -85,10 +61,25 @@ function renderBoardHtml(overview, leasesData) {
         c.style.display = !v || (c.dataset.q || '').includes(v) ? '' : 'none';
       });
     });
-  </script>
-</body>
-</html>`;
+  </script>`;
+    return page(`${project} — AgileForge MCP App`, body, BOARD_CSS);
 }
+const BOARD_CSS = `:root{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;--bd:#334155;--ac:#38bdf8}
+  @media(prefers-color-scheme:light){:root{--bg:#f8fafc;--card:#fff;--fg:#0f172a;--mut:#475569;--bd:#cbd5e1;--ac:#0284c7}}
+  *{box-sizing:border-box}body{margin:0;padding:14px;font:13px/1.4 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+  .top{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px}
+  h1{margin:0;font-size:15px} .sub{color:var(--mut);font-size:12px}
+  input{background:var(--card);color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:6px 10px;min-width:200px;min-height:44px}
+  input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+  .col{background:color-mix(in srgb,var(--card) 65%,transparent);border:1px solid var(--bd);border-radius:8px;padding:8px}
+  .col header{display:flex;justify-content:space-between;font-weight:600;margin-bottom:8px;font-size:12px;text-transform:uppercase;color:var(--mut)}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:8px;margin-bottom:8px}
+  .cid{font-size: 12px;color:var(--ac);font-weight:600}.ctitle{margin:3px 0 6px;font-weight:500}
+  .badges{display:flex;flex-wrap:wrap;gap:4px}.b{font-size:12px;padding:2px 6px;border-radius:999px;border:1px solid var(--bd);color:var(--mut)}
+  .p-critica{border-color:#ef4444;color:#ef4444}.p-alta{border-color:#f59e0b;color:#f59e0b}.lock{border-color:#a855f7;color:#c084fc}
+  .empty{color:var(--mut);font-size:12px;padding:8px 2px}.leases{margin-top:10px;padding:8px;border:1px solid var(--bd);border-radius:6px;font-size:12px;color:var(--mut)}
+  .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
 export function registerUiAppResource(server, c) {
     server.resource('board-ui', 'ui://agileforge/board', { mimeType: 'text/html;profile=mcp-app', description: 'Vista interactiva del tablero Kanban de AgileForge (MCP App)' }, async (uri) => {
         const [overview, leases] = await Promise.all([
@@ -103,6 +94,7 @@ export function registerUiAppResource(server, c) {
                     uri: uri.href,
                     mimeType: 'text/html;profile=mcp-app',
                     text: renderBoardHtml(overview, leases),
+                    _meta: UI_META,
                 }],
         };
     });
@@ -110,6 +102,11 @@ export function registerUiAppResource(server, c) {
     registerCardViewResource(server);
 }
 const APP_MIME = 'text/html;profile=mcp-app';
+/**
+ * Metadatos MCP Apps del recurso (_meta.ui): la vista no carga nada de fuera (CSP sin dominios extra)
+ * y pide al host un marco con borde. Coincide con la CSP <meta> que declara cada página.
+ */
+export const UI_META = { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } };
 const enc = encodeURIComponent;
 const VIEW_CSS = `:root{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;--bd:#334155;--ac:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
   @media(prefers-color-scheme:light){:root{--bg:#f8fafc;--card:#fff;--fg:#0f172a;--mut:#475569;--bd:#cbd5e1;--ac:#0284c7;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}}
@@ -126,10 +123,10 @@ const VIEW_CSS = `:root{--bg:#0f172a;--card:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;-
   table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:4px 6px;border-bottom:1px solid var(--bd)}
   .turn{margin-bottom:8px}.who{font-weight:600;color:var(--ac)}.empty{color:var(--mut);font-size:13px}
   pre{white-space:pre-wrap;margin:0;font:inherit}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
-function page(title, body) {
+function page(title, body, css = VIEW_CSS) {
     return `<!doctype html><html lang="es"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'" />
-<title>${esc(title)}</title><style>${VIEW_CSS}</style></head><body>${body}</body></html>`;
+<title>${esc(title)}</title><style>${css}</style></head><body>${body}</body></html>`;
 }
 /**
  * Líneas de la DoD como checklist: "- [x] algo", "* algo" o "1. algo".
@@ -164,7 +161,9 @@ export function cardModel(task, trace, parseDodFn) {
     const fmt = (v, d) => Number(v ?? 0).toFixed(d);
     const msg = (text, cls = '', role = 'status') => ({ k: 'msg', text, cls, role });
     const badges = [];
-    for (const b of [t.status, t.assigned_to, t.story_points != null ? `${t.story_points} pts` : null, t.complexity ? `complejidad ${t.complexity}/10` : null]) {
+    if (done)
+        badges.push({ text: 'completada', cls: 'ok' });
+    for (const b of [done ? null : t.status, t.assigned_to, t.story_points != null ? `${t.story_points} pts` : null, t.complexity ? `complejidad ${t.complexity}/10` : null]) {
         if (b)
             badges.push({ text: String(b), cls: '' });
     }
@@ -176,10 +175,15 @@ export function cardModel(task, trace, parseDodFn) {
     if (git.pr_url)
         badges.push({ text: git.pr_draft ? 'PR borrador' : git.pr_ready ? 'PR lista' : 'PR', cls: git.pr_ready ? 'ok' : '' });
     const dod = parseDodFn(t.dod);
-    const okCount = dod.filter((i) => i.done || done).length;
+    // La checklist muestra lo marcado en la DoD, no lo deduce del estado: una historia completada
+    // con ítems sin marcar se señala aparte en lugar de pintarlos como cumplidos.
+    const okCount = dod.filter((i) => i.done).length;
     const dodBlocks = dod.length
-        ? [{ k: 'check', items: dod.map((i) => ({ text: i.text, ok: i.done || done })) }]
+        ? [{ k: 'check', items: dod.map((i) => ({ text: i.text, ok: i.done })) }]
         : [msg('La historia no tiene DoD. Añádela antes de pasar a revisión.')];
+    if (done && dod.length && okCount < dod.length) {
+        dodBlocks.push({ k: 'line', text: `Completada con ${dod.length - okCount} ítems de la DoD sin marcar en el texto.`, cls: 'warn' });
+    }
     if (t.review_evidence)
         dodBlocks.push({ k: 'line', text: 'Evidencia de revisión registrada.', cls: '' });
     const bt = t.budget && t.budget.task;
@@ -289,7 +293,7 @@ export function registerUiDetailResources(server, c) {
         const res = await c.get(`tasks/${id}`);
         // La traza es opcional para la ficha: si falla se muestra el motivo en su sección en lugar de ocultarlo.
         const trace = await c.get(`tasks/${id}/trace`).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
-        return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardHtml(res?.task ?? res, trace) }] };
+        return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardHtml(res?.task ?? res, trace), _meta: UI_META }] };
     });
     server.resource('meeting-ui', new ResourceTemplate('ui://agileforge/meeting/{id}', {
         list: async () => {
@@ -299,7 +303,7 @@ export function registerUiDetailResources(server, c) {
         },
     }), { mimeType: APP_MIME, description: 'Acta de una reunión: resumen, resolución, acuerdos y transcripción (MCP App)' }, async (uri, v) => {
         const res = await c.get(`meetings/${enc(String(v.id))}`);
-        return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderMeetingHtml(res?.meeting ?? res) }] };
+        return { contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderMeetingHtml(res?.meeting ?? res), _meta: UI_META }] };
     });
 }
 /** URI fijo de la vista de ficha que get_task declara en _meta.ui.resourceUri (spec MCP Apps 2026-01-26). */
@@ -338,7 +342,17 @@ export function cardViewMain(win, doc, parseDodFn, cardModelFn, protocolVersion)
             n.textContent = String(text);
         return n;
     };
-    const resize = () => notify('ui/notifications/size-changed', { height: htmlEl.scrollHeight });
+    let lastHeight = -1;
+    const resize = () => {
+        const height = htmlEl.scrollHeight;
+        if (height === lastHeight)
+            return;
+        lastHeight = height;
+        notify('ui/notifications/size-changed', { height });
+    };
+    // Cambios de alto que no pasan por show() (fuentes, tema del host, ancho del marco) también se avisan.
+    if (typeof win.ResizeObserver === 'function')
+        new win.ResizeObserver(() => resize()).observe(htmlEl);
     const show = (...nodes) => { root.replaceChildren(...nodes); resize(); };
     const message = (text, cls = 'empty', role = 'status') => { const n = el('div', cls, text); n.setAttribute('role', role); return n; };
     const HOST_VARS = {
@@ -529,5 +543,5 @@ export function renderCardViewHtml() {
     return page('Ficha — AgileForge', `<div id="app" aria-live="polite"></div><script>${script.replace(/<\/script/gi, '<\\/script')}</script>`);
 }
 export function registerCardViewResource(server) {
-    server.resource('card-view', CARD_VIEW_URI, { mimeType: APP_MIME, description: 'Vista MCP App de get_task: pinta la ficha (DoD, presupuesto, spec y deriva, traza) desde el resultado de la herramienta' }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardViewHtml() }] }));
+    server.resource('card-view', CARD_VIEW_URI, { mimeType: APP_MIME, description: 'Vista MCP App de get_task: pinta la ficha (DoD, presupuesto, spec y deriva, traza) desde el resultado de la herramienta', _meta: UI_META }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: APP_MIME, text: renderCardViewHtml(), _meta: UI_META }] }));
 }

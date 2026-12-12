@@ -665,10 +665,10 @@ trait RepositoryCoordination
             foreach ($clear as $k) {
                 unset($merged[$k]);
             }
-            // La aprobación de QA vale para un PR y una rama concretos: si cambian, el PR deja de estar listo
+            // La aprobación de QA vale para un PR, una rama y un commit concretos: si cambian, el PR deja de estar listo
             $revoked = false;
             if (!empty($existing['pr_ready'])) {
-                foreach (['pr_url', 'branch'] as $k) {
+                foreach (['pr_url', 'branch', 'commit_sha'] as $k) {
                     if (($merged[$k] ?? null) !== ($existing[$k] ?? null)) {
                         $revoked = true;
                     }
@@ -676,7 +676,7 @@ trait RepositoryCoordination
             }
             if ($revoked) {
                 $merged['pr_ready'] = false;
-                unset($merged['pr_ready_by'], $merged['pr_ready_at'], $merged['pr_ready_url']);
+                unset($merged['pr_ready_by'], $merged['pr_ready_at'], $merged['pr_ready_url'], $merged['pr_ready_sha']);
                 $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, 'pr_ready_revoked', ?)")
                     ->execute([$id, $roleKey, $client, json_encode(['pr_url' => $merged['pr_url'] ?? null, 'reason' => 'git_meta_changed'], JSON_UNESCAPED_UNICODE)]);
             }

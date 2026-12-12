@@ -48,7 +48,10 @@ class DecisionController
         $context = trim((string)($input['context'] ?? ''));
         $decision = trim((string)($input['decision'] ?? ''));
         $consequences = trim((string)($input['consequences'] ?? ''));
-        $status = in_array($input['status'] ?? '', ['proposed', 'accepted', 'rejected', 'deprecated'], true) ? $input['status'] : 'accepted';
+        $rawStatus = $input['status'] ?? 'accepted';
+        if (!is_string($rawStatus) || ($status = \AgileForge\Repository::normalizeDecisionStatus($rawStatus === '' ? 'accepted' : $rawStatus)) === null) {
+            Bootstrap::fail('status debe ser uno de: ' . implode(', ', array_keys(\AgileForge\Repository::decisionStatuses())) . '.', 422);
+        }
 
         if ($title === '' || $decision === '') {
             Bootstrap::jsonResponse(['error' => 'El título y la decisión son obligatorios para un ADR'], 422);
@@ -59,10 +62,11 @@ class DecisionController
             Bootstrap::fail("El proyecto '{$projectId}' no existe", 422);
         }
 
+        $driftTasks = [];
         if (!empty($input['id'])) {
             $id = trim((string)$input['id']);
             try {
-                $this->repo->recordDecision($id, $title, $context, $decision, $consequences, $status, $projectId !== '' ? $projectId : null);
+                $driftTasks = $this->repo->recordDecision($id, $title, $context, $decision, $consequences, $status, $projectId !== '' ? $projectId : null);
             } catch (\RuntimeException $e) {
                 $code = $e->getCode();
                 Bootstrap::fail($e->getMessage(), ($code >= 400 && $code < 600) ? $code : 409);
@@ -82,7 +86,9 @@ class DecisionController
                 'consequences' => $consequences,
                 'status'       => $status,
                 'project_id'   => $projectId !== '' ? $projectId : (string)($this->repo->getActiveProject()['id'] ?? 'default')
-            ]
+            ],
+            // Historias abiertas que citan la ADR y recibieron el aviso spec_drift_detected
+            'spec_drift_tasks' => $driftTasks,
         ], 201);
     }
 }
