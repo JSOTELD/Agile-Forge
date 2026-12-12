@@ -12,6 +12,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ---
 
+## [3.0.3] - 2026-12-12
+
+### Español
+
+#### Añadido
+- **`/agileforge:start`:** comando de arranque. Comprueba la conexión con el panel y, si falla, explica qué ejecutar. Si conecta, muestra el sprint y la siguiente historia.
+- **`npm run connect`** (`bin/conectar-claude.mjs`): busca la URL de la API que responde con el token del panel (Apache/XAMPP o `npm start`). Escribe `~/.agileforge/config.json` sin BOM, conserva otras claves y nunca muestra el token.
+
+#### Corregido
+- El servidor MCP ignoraba `~/.agileforge/config.json` cuando el archivo tenía BOM UTF-8, como el que escriben PowerShell 5.1 (`Set-Content -Encoding utf8`) y el Bloc de notas. Ahora se quita el BOM al leer `config.json` y los `.env`.
+- Un `config.json` inválido ya no se ignora en silencio. Se avisa por stderr y `connection_info` lo muestra en `aviso_config`.
+- `connection_info` añade `como_arreglar` cuando la API no responde.
+
+### English
+
+#### Added
+- **`/agileforge:start`:** startup command. It checks the panel connection and, if it fails, says what to run. When connected, it shows the sprint and the next story.
+- **`npm run connect`** (`bin/conectar-claude.mjs`): finds the API URL that answers with the panel token (Apache/XAMPP or `npm start`). It writes `~/.agileforge/config.json` without a BOM, keeps other keys and never prints the token.
+
+#### Fixed
+- The MCP server ignored `~/.agileforge/config.json` when the file had a UTF-8 BOM, as written by PowerShell 5.1 (`Set-Content -Encoding utf8`) and Notepad. The BOM is now stripped when reading `config.json` and `.env` files.
+- An invalid `config.json` is no longer ignored silently. It is reported on stderr and by `connection_info` as `aviso_config`.
+- `connection_info` adds `como_arreglar` when the API does not answer.
+
+---
+
 ## [3.0.2] - 2026-12-12
 
 ### Español

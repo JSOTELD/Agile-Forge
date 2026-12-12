@@ -56,6 +56,8 @@ export interface Config {
   engineTools: boolean;
   toolsets: Set<string> | null;
   toolsetsRaw: string;
+  /** Aviso de configuración ilegible (p. ej. ~/.agileforge/config.json con JSON inválido); '' si no hay. */
+  configWarning: string;
 }
 
 export const DEFAULT_API_URL = 'http://localhost/Open-to-code/api';
@@ -67,10 +69,15 @@ function clean(v: unknown): string {
   return s === '' || s.includes('${') ? '' : s;
 }
 
+/** Lee un archivo de texto sin el BOM UTF-8 que añaden Notepad y PowerShell 5.1 (Set-Content -Encoding utf8). */
+export function readTextNoBom(file: string): string {
+  return fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
+}
+
 function parseEnvFile(file: string): Record<string, string> {
   const out: Record<string, string> = {};
   try {
-    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    for (const line of readTextNoBom(file).split(/\r?\n/)) {
       const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$/);
       if (!m) continue;
       let val = m[2];
@@ -129,6 +136,7 @@ export function loadConfig(mode: Mode): Config {
   let token = '';
   let tokenOrigin = '';
   let tokenKind: Config['tokenKind'] = 'ninguno';
+  let configJsonError = '';
 
   // AUD-M-02: una URL leída de un .env de archivo (no del entorno ni de config.json del usuario) solo se acepta
   // si apunta a loopback; si no, un repositorio clonado podría desviar el Bearer token a un host ajeno.
@@ -192,7 +200,7 @@ export function loadConfig(mode: Mode): Config {
     const file = path.join(os.homedir(), '.agileforge', 'config.json');
     try {
       if (fs.existsSync(file)) {
-        const j = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+        const j = JSON.parse(readTextNoBom(file)) as Record<string, unknown>;
         setUrl(clean(j.api_url), file);
         const vars: Record<string, string> = {};
         const vt = clean(j.view_token);
@@ -202,8 +210,9 @@ export function loadConfig(mode: Mode): Config {
         // en modo control el token de vista no sirve: pickToken solo mira las claves del modo
         setToken(vars, file);
       }
-    } catch {
-      /* JSON inválido: se ignora */
+    } catch (e) {
+      configJsonError = `${file} no es JSON válido (${(e as Error).message})`;
+      process.stderr.write(`AgileForge: se ignora ${configJsonError}.\n`);
     }
   }
 
@@ -228,6 +237,7 @@ export function loadConfig(mode: Mode): Config {
     engineTools: clean(env.AGILEFORGE_ENGINE_TOOLS).toLowerCase() === 'on',
     toolsets,
     toolsetsRaw: toolsets ? [...toolsets].sort().join(',') : 'all',
+    configWarning: configJsonError,
   };
 }
 

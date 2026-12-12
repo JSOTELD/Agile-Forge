@@ -1,6 +1,6 @@
 {
   "name": "agileforge",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "Multi-agent engineering team workspace and Model Context Protocol (MCP) server",
   "private": true,
   "type": "module",
@@ -9,6 +9,7 @@
   },
   "scripts": {
     "setup": "node bin/setup.mjs",
+    "connect": "node bin/conectar-claude.mjs",
     "doctor": "node bin/doctor.mjs",
     "test": "node tests/run.mjs",
     "start": "node bin/start.mjs",

@@ -176,11 +176,15 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
       token: cfg.token ? `configurado (${cfg.tokenKind}; origen: ${cfg.tokenOrigin})` : 'NO configurado',
       herramientas_motor: cfg.engineTools,
     };
+    if (cfg.configWarning) info.aviso_config = cfg.configWarning;
     try {
       await c.get('sprint/status');
       info.api = 'responde';
     } catch (e: any) {
       info.api = `error: ${e.message}`;
+      info.como_arreglar = cfg.token
+        ? 'El panel rechazó el token o no responde en esa URL: comprueba que api_url apunte a tu panel (XAMPP: http://localhost/<carpeta>/api; php -S: http://127.0.0.1:8080/api) y que el token sea el AGILEFORGE_API_TOKEN del .env del panel. Reinicia Claude Code tras cambiarlo.'
+        : 'En la carpeta del panel ejecuta una vez: npm run connect. Escribe ~/.agileforge/config.json con la URL que responde y el token del .env del panel. Luego reinicia Claude Code y usa /agileforge:start.';
     }
     return ok(info);
   });

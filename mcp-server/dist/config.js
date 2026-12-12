@@ -44,10 +44,14 @@ function clean(v) {
     const s = v.trim().replace(/^["']|["']$/g, '').trim();
     return s === '' || s.includes('${') ? '' : s;
 }
+/** Lee un archivo de texto sin el BOM UTF-8 que añaden Notepad y PowerShell 5.1 (Set-Content -Encoding utf8). */
+export function readTextNoBom(file) {
+    return fs.readFileSync(file, 'utf8').replace(/^﻿/, '');
+}
 function parseEnvFile(file) {
     const out = {};
     try {
-        for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+        for (const line of readTextNoBom(file).split(/\r?\n/)) {
             const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$/);
             if (!m)
                 continue;
@@ -109,6 +113,7 @@ export function loadConfig(mode) {
     let token = '';
     let tokenOrigin = '';
     let tokenKind = 'ninguno';
+    let configJsonError = '';
     // AUD-M-02: una URL leída de un .env de archivo (no del entorno ni de config.json del usuario) solo se acepta
     // si apunta a loopback; si no, un repositorio clonado podría desviar el Bearer token a un host ajeno.
     const allowRemote = clean(env.AGILEFORGE_ALLOW_REMOTE_API) === '1';
@@ -171,7 +176,7 @@ export function loadConfig(mode) {
         const file = path.join(os.homedir(), '.agileforge', 'config.json');
         try {
             if (fs.existsSync(file)) {
-                const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+                const j = JSON.parse(readTextNoBom(file));
                 setUrl(clean(j.api_url), file);
                 const vars = {};
                 const vt = clean(j.view_token);
@@ -184,8 +189,9 @@ export function loadConfig(mode) {
                 setToken(vars, file);
             }
         }
-        catch {
-            /* JSON inválido: se ignora */
+        catch (e) {
+            configJsonError = `${file} no es JSON válido (${e.message})`;
+            process.stderr.write(`AgileForge: se ignora ${configJsonError}.\n`);
         }
     }
     // 5. Defecto
@@ -207,6 +213,7 @@ export function loadConfig(mode) {
         engineTools: clean(env.AGILEFORGE_ENGINE_TOOLS).toLowerCase() === 'on',
         toolsets,
         toolsetsRaw: toolsets ? [...toolsets].sort().join(',') : 'all',
+        configWarning: configJsonError,
     };
 }
 /**

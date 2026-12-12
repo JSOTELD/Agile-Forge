@@ -240,4 +240,8 @@ console.log('       /plugin install agileforge-vista@agileforge    (solo lectura
 console.log('');
 console.log('     Desarrollo local, sin instalar:');
 console.log('       claude --plugin-dir ./plugin/agileforge');
+console.log('');
+console.log('  4. Conectar el plugin con este panel (una vez, con el panel encendido):');
+console.log('     npm run connect');
+console.log('     Reinicia Claude Code y ejecuta /agileforge:start');
 console.log('========================================================================\n');

@@ -28,6 +28,8 @@ Then run `/reload-plugins` or start a new session. `claude plugin marketplace ad
 
 ## Configuration (URL and token)
 
+**Quickest path:** with the panel running, run `npm run connect` once in the panel folder. It finds the API URL that answers (Apache/XAMPP or `npm start`) and writes `~/.agileforge/config.json` with that URL and the panel token, without a BOM and without printing the token. Restart Claude Code, then run `/agileforge:start`.
+
 - **Default URL:** `http://localhost/Open-to-code/api`. If your app lives at another path or port, set `AGILEFORGE_API_URL`.
 - **Token:** in the `.env` at the root of the AgileForge app (e.g. `D:\xampp\htdocs\Open-to-code\.env`, key `AGILEFORGE_API_TOKEN`). Created by `php bin/migrate.php` or on first run. Never commit it.
 
@@ -36,7 +38,7 @@ The MCP server looks for its configuration in this order (an empty value counts 
 1. `AGILEFORGE_API_URL` and `AGILEFORGE_API_TOKEN` in the environment where you start `claude`.
 2. `$AGILEFORGE_HOME/.env`: point `AGILEFORGE_HOME` at the app folder. Easiest when you work in other projects (`setx AGILEFORGE_HOME "D:\xampp\htdocs\Open-to-code"` on Windows; reopen the terminal).
 3. A `.env` containing `AGILEFORGE_API_TOKEN`, searched upwards from the open project (up to 6 levels). Opening Claude Code inside the app folder is enough.
-4. `~/.agileforge/config.json`: `{"api_url": "…", "api_token": "…"}`.
+4. `~/.agileforge/config.json`: `{"api_url": "…", "api_token": "…"}`. A UTF-8 BOM (as written by Notepad or PowerShell 5.1 `Set-Content -Encoding utf8`) is accepted; invalid JSON is reported by `connection_info` as `aviso_config`.
 
 To check, ask "run connection_info": it shows the URL, the mode and where the configuration came from (never the token). At session start a hook prints a sprint summary of up to 6 lines, or the URL that failed.
 
@@ -48,6 +50,7 @@ Optional: `AGILEFORGE_ENGINE_TOOLS=on` also registers `director_instruction` and
 
 | command | what it does |
 |---|---|
+| `/agileforge:start [project]` | Startup: checks the panel connection, explains how to fix it (`npm run connect`), then shows the sprint and next story |
 | `/agileforge:sprint [project]` | Sprint status: goal, progress, columns, who works on what |
 | `/agileforge:daily [project]` | Daily: since yesterday, per role, blockers |
 | `/agileforge:tomar <US-id> [agent]` | The specialist claims the story (lock), builds it and submits it for review |
