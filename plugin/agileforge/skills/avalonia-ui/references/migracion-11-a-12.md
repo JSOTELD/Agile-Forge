@@ -26,8 +26,8 @@ Apoyo para `avalonia-ui`. Verificado con Context7 (avaloniaui/avalonia-docs, "av
 - `Dispatcher.InvokeAsync` captura el `ExecutionContext`.
 
 ## Controles de datos
-- `DataGrid` está en modo mantenimiento; para tablas nuevas evalúa `TableView` (12.1+) o `TreeDataGrid`.
-- `TreeDataGrid` requiere licencia de Avalonia Accelerate desde 11.2: confirma la licencia antes de adoptarlo.
+- `DataGrid` está en modo mantenimiento; para tablas nuevas evalúa `TableView` (12.1+) o `TreeDataGrid` (confirmar en la documentación de la versión instalada).
+- `TreeDataGrid` requiere licencia de Avalonia Accelerate desde 11.2 (confirmar en la documentación de la versión instalada): confirma la licencia antes de adoptarlo.
 
 ## Procedimiento de migración
 1. Rama propia; subir todos los paquetes `Avalonia.*` a la vez.

@@ -45,7 +45,9 @@ class DirectorService
      */
     public function run(string $instruction): array
     {
-        @set_time_limit(self::TIME_BUDGET + 120);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(self::TIME_BUDGET + 120);
+        }
         $this->startedAt = microtime(true);
         $this->actions = [];
         $this->consultations = 0;

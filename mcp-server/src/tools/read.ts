@@ -15,7 +15,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
   if (has('sprint') || has('tasks')) {
     server.registerTool('get_overview', {
       description: 'Panorama completo del proyecto en una llamada: sprint, columnas, tareas, quién trabaja en qué, reuniones, decisiones y actividad reciente.',
-      inputSchema: { project: z.string().optional().describe('Id de proyecto (por defecto, el activo)') },
+      inputSchema: { project: z.string().max(20000).optional().describe('Id de proyecto (por defecto, el activo)') },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get('overview', { project: a.project }), ['success']));
   }
@@ -33,9 +33,9 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
       description: 'Lista historias del tablero (forma compacta por defecto). Filtros opcionales.',
       inputSchema: {
         status: z.enum(STATUSES).optional().describe('Columna'),
-        role: z.string().optional().describe('Rol asignado, ej. backend_architect'),
+        role: z.string().max(20000).optional().describe('Rol asignado, ej. backend_architect'),
         priority: z.enum(PRIORITIES).optional(),
-        project: z.string().optional(),
+        project: z.string().max(20000).optional(),
         compact: z.boolean().default(true).describe('false = datos completos (más tokens)'),
       },
       annotations: READ_ONLY,
@@ -43,15 +43,15 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
 
     server.registerTool('get_task', {
       description: 'Detalle de una historia: criterios, DoD, dependencias, handoff, comentarios y eventos.',
-      inputSchema: { task_id: z.string().describe('Ej. US-101') },
+      inputSchema: { task_id: z.string().max(20000).describe('Ej. US-101') },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get(`tasks/${encodeURIComponent(a.task_id)}`)));
 
     server.registerTool('get_next_task', {
       description: 'Devuelve la siguiente historia en backlog sin dependencias bloqueantes (ordenada por prioridad y antigüedad) y el conteo de bloqueadas.',
       inputSchema: {
-        role: z.string().optional().describe('Filtrar por rol asignado, ej. backend_architect'),
-        project: z.string().optional().describe('ID de proyecto (por defecto el activo)'),
+        role: z.string().max(20000).optional().describe('Filtrar por rol asignado, ej. backend_architect'),
+        project: z.string().max(20000).optional().describe('ID de proyecto (por defecto el activo)'),
       },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get('tasks/next', { role: a.role, project: a.project }), ['success']));
@@ -67,7 +67,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     server.registerTool('list_meetings', {
       description: 'Lista reuniones recientes (compacto: sin turnos completos).',
       inputSchema: {
-        project: z.string().optional().describe('ID de proyecto (por defecto todos)'),
+        project: z.string().max(20000).optional().describe('ID de proyecto (por defecto todos)'),
         limit: z.number().int().min(1).max(50).default(5),
         compact: z.boolean().default(true).describe('false = incluye turnos completos'),
       },
@@ -76,7 +76,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
 
     server.registerTool('get_meeting', {
       description: 'Acta completa de una reunión con todos sus turnos.',
-      inputSchema: { meeting_id: z.string().describe('Ej. MEET-001') },
+      inputSchema: { meeting_id: z.string().max(20000).describe('Ej. MEET-001') },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get(`meetings/${encodeURIComponent(a.meeting_id)}`)));
   }
@@ -85,7 +85,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     server.registerTool('list_decisions', {
       description: 'Decisiones de arquitectura (ADR) más recientes.',
       inputSchema: {
-        project: z.string().optional().describe('ID de proyecto (por defecto todos)'),
+        project: z.string().max(20000).optional().describe('ID de proyecto (por defecto todos)'),
         limit: z.number().int().min(1).max(100).default(10),
       },
       annotations: READ_ONLY,
@@ -95,7 +95,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
   if (has('roles')) {
     server.registerTool('get_role_brief', {
       description: 'Prompt oficial de un rol, su especialidad y skills activas.',
-      inputSchema: { role_id: z.string().describe('Ej. project_manager, backend_architect') },
+      inputSchema: { role_id: z.string().max(20000).describe('Ej. project_manager, backend_architect') },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get(`roles/${encodeURIComponent(a.role_id)}/brief`)));
   }
@@ -104,8 +104,8 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     server.registerTool('list_memories', {
       description: 'Lista nodos de la memoria interna de agentes del proyecto (avances, decisiones, aprendizajes, notas).',
       inputSchema: {
-        project: z.string().optional().describe('ID de proyecto (por defecto el activo)'),
-        role: z.string().optional().describe('Rol asignado o "all"'),
+        project: z.string().max(20000).optional().describe('ID de proyecto (por defecto el activo)'),
+        role: z.string().max(20000).optional().describe('Rol asignado o "all"'),
         node_type: z.enum(['progress', 'decision', 'learning', 'scratchpad', 'domain']).optional().describe('Tipo de nodo de memoria'),
         limit: z.number().int().min(1).max(100).default(30),
         active_only: z.boolean().default(true).describe('Solo memorias activas'),
@@ -115,7 +115,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
 
     server.registerTool('get_memory', {
       description: 'Obtiene el detalle completo de un nodo de memoria por su ID.',
-      inputSchema: { memory_id: z.string().describe('ID del nodo de memoria, ej. MEM-A1B2C3D4') },
+      inputSchema: { memory_id: z.string().max(20000).describe('ID del nodo de memoria, ej. MEM-A1B2C3D4') },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get(`memories/${encodeURIComponent(a.memory_id)}`)));
   }
@@ -124,9 +124,9 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     server.registerTool('search_board', {
       description: 'Búsqueda rápida transversal en historias, memorias, decisiones (ADR) y reuniones del proyecto sin volcar listas completas al contexto.',
       inputSchema: {
-        query: z.string().min(2).describe('Texto a buscar (mínimo 2 caracteres)'),
+        query: z.string().max(20000).min(2).describe('Texto a buscar (mínimo 2 caracteres)'),
         scope: z.enum(SEARCH_SCOPES).default('all').describe('Ámbito: all, tasks, memories, decisions o meetings'),
-        project: z.string().optional().describe('ID de proyecto (por defecto el activo)'),
+        project: z.string().max(20000).optional().describe('ID de proyecto (por defecto el activo)'),
         limit: z.number().int().min(1).max(50).default(15),
       },
       annotations: READ_ONLY,
@@ -137,8 +137,8 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     server.registerTool('list_file_leases', {
       description: 'Lista las reservas activas de archivos (file leases) para evitar colisiones entre agentes trabajando en paralelo.',
       inputSchema: {
-        project: z.string().optional().describe('ID de proyecto (por defecto el activo)'),
-        task_id: z.string().optional().describe('Filtrar por historia específica'),
+        project: z.string().max(20000).optional().describe('ID de proyecto (por defecto el activo)'),
+        task_id: z.string().max(20000).optional().describe('Filtrar por historia específica'),
       },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get('leases', { project: a.project, task_id: a.task_id }), ['success']));
@@ -148,8 +148,8 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     server.registerTool('list_standards', {
       description: 'Lista el catálogo de normas ISO, marcos de gobierno (COBIT, ITIL, OWASP, SRE, WCAG, JTBD, etc.) y buenas prácticas aplicables bajo demanda. Filtra por rol o palabra clave.',
       inputSchema: {
-        role: z.string().optional().describe('Filtrar por rol, ej. qa_security_guard, director, devops_release'),
-        query: z.string().optional().describe('Palabra clave, ej. iso27001, itil, cobit, wcag, marketing'),
+        role: z.string().max(20000).optional().describe('Filtrar por rol, ej. qa_security_guard, director, devops_release'),
+        query: z.string().max(20000).optional().describe('Palabra clave, ej. iso27001, itil, cobit, wcag, marketing'),
       },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get('standards', { role: a.role, q: a.query }), ['success']));
@@ -157,7 +157,7 @@ export function registerReadTools(server: McpServer, c: ReadClient): void {
     server.registerTool('get_standard', {
       description: 'Obtiene los controles clave, antipatrones y checklist accionable de un estándar por su ID (ej. sec-iso27001-owasp-ssdf). Úsalo solo cuando la historia lo amerite.',
       inputSchema: {
-        standard_id: z.string().min(2).describe('ID del estándar tal como lo devuelve list_standards o get_role_brief'),
+        standard_id: z.string().max(20000).min(2).describe('ID del estándar tal como lo devuelve list_standards o get_role_brief'),
       },
       annotations: READ_ONLY,
     }, (a) => run(() => c.get(`standards/${encodeURIComponent(a.standard_id)}`), ['success']));

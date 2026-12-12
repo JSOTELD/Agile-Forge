@@ -24,7 +24,7 @@ Lee la versión de `Avalonia` en `Directory.Packages.props` o el `.csproj`. Vige
 4. **Tema:** `FluentTheme` como base; estilos propios por `ControlTheme` para los componentes del sistema de diseño (chips, tarjetas, botones).
 5. **Fuentes incrustadas:** tipografías dentro del ensamblado (`avares://`), nunca se asume que estén instaladas.
 6. **Hilos:** trabajo largo fuera del hilo de interfaz; los cambios visibles vuelven con `Dispatcher.UIThread.InvokeAsync`. Los `DispatcherTimer` se crean en el hilo de interfaz. La interfaz nunca se congela.
-7. **Listas largas:** controles virtualizados (`ListBox`, `ItemsRepeater`). `DataGrid` está en mantenimiento: para tablas nuevas evalúa `TableView` (12.1+) o `TreeDataGrid` (requiere licencia Accelerate).
+7. **Listas largas:** controles virtualizados (`ListBox`, `ItemsRepeater`). `DataGrid` está en mantenimiento: para tablas nuevas evalúa `TableView` (12.1+) o `TreeDataGrid` (requiere licencia Accelerate); confirma ambos en la documentación de la versión instalada.
 8. **Servicios de plataforma:** archivos con `TopLevel.StorageProvider`, portapapeles y arrastrar/soltar con la API asíncrona; nada de rutas fijas ni diálogos nativos propios.
 9. **Validación:** `INotifyDataErrorInfo` (`ObservableValidator`); la validación por DataAnnotations viene desactivada en 12, actívala solo si la usas.
 10. **Accesibilidad:** `AutomationProperties.Name` en controles sin texto, `AutomationProperties.LabeledBy` en campos, orden de tabulación lógico, foco visible, estado con color + ícono + texto, contraste AA (4.5:1 texto, 3:1 controles).

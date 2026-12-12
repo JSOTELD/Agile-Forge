@@ -3,7 +3,8 @@ function esc(s) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 function renderBoardHtml(overview, leasesData) {
     const project = overview?.project?.name || 'AgileForge';
@@ -57,7 +58,7 @@ function renderBoardHtml(overview, leasesData) {
   .col header{display:flex;justify-content:space-between;font-weight:600;margin-bottom:8px;font-size:12px;text-transform:uppercase;color:var(--mut)}
   .card{background:var(--card);border:1px solid var(--bd);border-radius:6px;padding:8px;margin-bottom:8px}
   .cid{font-size:11px;color:var(--ac);font-weight:600}.ctitle{margin:3px 0 6px;font-weight:500}
-  .badges{display:flex;flex-wrap:wrap;gap:4px}.b{font-size:10px;padding:2px 6px;border-radius:999px;border:1px solid var(--bd);color:var(--mut)}
+  .badges{display:flex;flex-wrap:wrap;gap:4px}.b{font-size:12px;padding:2px 6px;border-radius:999px;border:1px solid var(--bd);color:var(--mut)}
   .p-critica{border-color:#ef4444;color:#ef4444}.p-alta{border-color:#f59e0b;color:#f59e0b}.lock{border-color:#a855f7;color:#c084fc}
   .empty{color:var(--mut);font-size:12px;padding:8px 2px}.leases{margin-top:10px;padding:8px;border:1px solid var(--bd);border-radius:6px;font-size:12px;color:var(--mut)}
 </style>

@@ -12,7 +12,7 @@ tags: ["AgileForge","engineering","csharp","dotnet"]
 # C# y .NET 10 LTS
 
 ## Cuándo usarla
-Cualquier historia con código C#: núcleo de dominio, servicios, acceso a datos, integraciones, concurrencia o pruebas. Para publicar ejecutables portátiles combínala con `app-portable`; para interfaces de escritorio, con `avalonia-ui`. No aplica tal cual a Unity (C# 9 sobre .NET Standard 2.1): allí omite `net10.0`, `TimeProvider`, `required` y xUnit v3 y sigue las convenciones del motor.
+Cualquier historia con código C#: núcleo de dominio, servicios, acceso a datos, integraciones, concurrencia o pruebas. Para publicar ejecutables portátiles combínala con `app-portable`; para interfaces de escritorio, con `avalonia-ui`. No aplica tal cual a Unity (C# 9 sobre .NET Standard 2.1): allí omite `net10.0`, `TimeProvider`, `required` y xUnit v3 y sigue las convenciones del motor; en Godot 4 .NET sí aplica.
 
 ## Versiones vigentes (diciembre 2026)
 | Runtime | Tipo | Soporte hasta | C# por defecto |

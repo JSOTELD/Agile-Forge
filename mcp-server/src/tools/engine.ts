@@ -16,7 +16,7 @@ function chatReply(res: any) {
 export function registerEngineTools(server: McpServer, c: WriteClient): void {
   server.registerTool('director_instruction', {
     description: 'Da una instrucción al Director del motor web de AgileForge (requiere motor de IA configurado en la app). Devuelve su respuesta y acciones.',
-    inputSchema: { instruction: z.string().min(3) },
+    inputSchema: { instruction: z.string().max(20000).min(3) },
     annotations: WRITE,
   }, async (a) => {
     try { return chatReply(await c.post('tasks.php', { action: 'director_instruction', instruction: a.instruction }, ENGINE_TIMEOUT_MS)); } catch (e) { return fail(e); }
@@ -24,7 +24,7 @@ export function registerEngineTools(server: McpServer, c: WriteClient): void {
 
   server.registerTool('ask_agent', {
     description: 'Consulta a un rol mediante el motor de IA de la app (requiere motor configurado).',
-    inputSchema: { role_id: z.string().describe('Ej. project_manager, backend_architect'), message: z.string().min(2) },
+    inputSchema: { role_id: z.string().max(20000).describe('Ej. project_manager, backend_architect'), message: z.string().max(20000).min(2) },
     annotations: WRITE,
   }, async (a) => {
     try { return chatReply(await c.post('tasks.php', { action: 'send_chat', target_role: a.role_id, message: a.message }, ENGINE_TIMEOUT_MS)); } catch (e) { return fail(e); }

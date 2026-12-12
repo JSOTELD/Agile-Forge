@@ -23,10 +23,10 @@ Sprint Planning, refinamiento del Product Backlog, Daily Scrum, Sprint Review, S
 ## Pasos
 1. Estado real primero: `get_overview` (MCP) o `ver_tablero` (web). Nunca planifiques de memoria.
 2. **Refinamiento (Definition of Ready):** historia "Como <rol> quiero <acción> para <valor>", 3-5 criterios de aceptación verificables (Gherkin si ayuda), dependencias anotadas, estimación. Si no cabe en ~1 día de un agente, divídela (INVEST).
-3. **Sprint Planning:** responde por qué (Sprint Goal en una frase ligada al Product Goal), qué (historias ordenadas por valor y dependencias) y cómo (primeras tareas). Capacidad = disponibilidad real menos 15-20% de margen; usa la media de las últimas 3 velocidades, no la mejor.
+3. **Sprint Planning:** responde por qué (Sprint Goal en una frase ligada al Product Goal), qué (historias ordenadas por valor y dependencias) y cómo (primeras tareas). Capacidad = disponibilidad real menos 15-20% de margen (práctica complementaria, no Scrum); usa la media de las últimas 3 velocidades, no la mejor.
 4. **Daily Scrum:** solo progreso hacia el Sprint Goal y bloqueos. Una historia `en_progreso` por agente; bloqueos visibles con `add_comment` y responsable.
 5. **Sprint Review:** el equipo y los stakeholders inspeccionan el resultado y el avance hacia el Product Goal y adaptan el Product Backlog. La DoD se verifica antes, en `revision`, con `review_task` y evidencia (prueba, captura, comando). `completada` solo por gobernanza: revisión aprobada por QA distinta de quien la tomó, o humano en la web. Si el proyecto usa `human_signoff`, la aprobación de QA deja la historia en `revision` hasta que una persona firma en el panel.
-6. **Retrospectiva:** formato corto (mantener / cambiar / probar, o 4Ls). Máximo 3 acciones, cada una con responsable, fecha y métrica. Revisa primero las acciones de la retro anterior. Regístralas con `record_decision`.
+6. **Retrospectiva:** formato corto (mantener / cambiar / probar, o 4Ls). Máximo 3 acciones, cada una con responsable, fecha y métrica. Revisa primero las acciones de la retro anterior. Regístralas con `record_decision` y crea una historia en `backlog` por acción para que entre en el siguiente Sprint Backlog.
 7. **Informe de estado** ≤ 150 palabras: avance hacia el Sprint Goal, riesgos, siguiente paso.
 
 ## Salud del flujo (umbrales orientativos)

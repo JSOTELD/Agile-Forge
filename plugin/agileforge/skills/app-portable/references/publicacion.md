@@ -23,7 +23,7 @@ Apoyo para `app-portable`. Verificado con Context7 (dotnet/docs, "single-file de
 
 ## publicar.ps1 (esqueleto de reglas)
 1. `Set-StrictMode -Version Latest`, `$ErrorActionPreference = 'Stop'`, rutas desde `$PSScriptRoot`.
-2. `[CmdletBinding(SupportsShouldProcess)]` y parámetros validados (`[ValidateScript({ Test-Path $_ })] $Destino`). Rechaza la unidad del sistema (`$env:SystemDrive`) y exige unidad extraíble (`(Get-Volume -DriveLetter $letra).DriveType -eq 'Removable'`); cada copia o borrado pasa por `$PSCmdlet.ShouldProcess` para que `-WhatIf` funcione.
+2. `[CmdletBinding(SupportsShouldProcess)]` y parámetros validados (`[ValidateScript({ Test-Path $_ })] $Destino`). Rechaza la unidad del sistema (`$env:SystemDrive`) y exige unidad extraíble (`(Get-Volume -DriveLetter $letra).DriveType -eq 'Removable'`) o una carpeta vacía; cada copia o borrado pasa por `$PSCmdlet.ShouldProcess` para que `-WhatIf` funcione.
 3. Por cada RID: `dotnet publish` a una carpeta temporal del proyecto; si falla, se detiene.
-4. Reemplaza solo `app/<rid>/` en el destino; nunca borres fuera de `$Destino\app`.
+4. Reemplaza solo `app/<rid>/` en el destino; nunca borres fuera de `$Destino\app` ni toques `datos/` ni `respaldos/`.
 5. `Get-FileHash -Algorithm SHA256` de cada archivo a `SHA256SUMS.txt`; verificar la copia releyendo el destino.

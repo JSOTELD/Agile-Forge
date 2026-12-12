@@ -165,14 +165,14 @@ export function renderActiveMeeting(meeting) {
 
             <!-- Participantes en la Mesa Redonda -->
             <div class="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
-                <span class="text-slate-400 font-bold uppercase text-[10px] mr-1">Mesa Redonda:</span>
+                <span class="text-slate-400 font-bold uppercase text-[12px] mr-1">Mesa Redonda:</span>
                 ${(meeting.participants || []).map(pId => {
                     const r = (appData.roles || []).find(x => x.id === pId);
                     return `
                         <span class="px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 flex items-center gap-1.5 font-medium whitespace-nowrap">
                             ${avatarFor(r || pId, 24)}
                             <span title="${escapeHtml(pId)}">${escapeHtml(roleLabel(r || pId))}</span>
-                            <span class="text-[9px] font-mono text-purple-300 bg-purple-950/60 px-1 py-0.2 rounded border border-purple-500/20">${escapeHtml(r?.engine?.ready ? r.engine.label : 'sin motor')}</span>
+                            <span class="text-[12px] font-mono text-purple-300 bg-purple-950/60 px-1 py-0.2 rounded border border-purple-500/20">${escapeHtml(r?.engine?.ready ? r.engine.label : 'sin motor')}</span>
                         </span>
                     `;
                 }).join('')}
@@ -180,7 +180,7 @@ export function renderActiveMeeting(meeting) {
 
             <!-- Intervenciones (Roundtable Dialogue) -->
             <div class="space-y-3 pt-2">
-                <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Debate e Intervenciones de los Agentes:</span>
+                <span class="text-[12px] uppercase font-bold text-slate-400 tracking-wider block">Debate e Intervenciones de los Agentes:</span>
                 <div class="space-y-2.5">
                     ${turns.map(t => `
                         <div class="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 space-y-2 hover:border-slate-700 transition">
@@ -189,14 +189,14 @@ export function renderActiveMeeting(meeting) {
                                     ${avatarFor(roleById(t.role_id) || t.role_id, 40)}
                                     <div>
                                         <span class="font-bold text-white" title="${escapeHtml(t.role_id || '')}">${escapeHtml(roleById(t.role_id)?.name || t.name || roleLabel(t.role_id))}</span>
-                                        ${(t.alias || roleById(t.role_id)?.alias) ? `<span class="text-[10px] text-slate-400 font-mono">(${escapeHtml(t.alias || roleById(t.role_id)?.alias)})</span>` : ''}
+                                        ${(t.alias || roleById(t.role_id)?.alias) ? `<span class="text-[12px] text-slate-400 font-mono">(${escapeHtml(t.alias || roleById(t.role_id)?.alias)})</span>` : ''}
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    ${t.ai_model ? `<span class="text-[9px] font-mono px-2 py-0.5 rounded bg-purple-950/70 border border-purple-500/30 text-purple-300">
+                                    ${t.ai_model ? `<span class="text-[12px] font-mono px-2 py-0.5 rounded bg-purple-950/70 border border-purple-500/30 text-purple-300">
                                         <span aria-hidden="true">🤖</span> ${escapeHtml(t.ai_model)}
                                     </span>` : ''}
-                                    <span class="text-slate-500 font-mono text-[10px]">${escapeHtml(localClock(t.timestamp, meeting.created_at))}</span>
+                                    <span class="text-slate-500 font-mono text-[12px]">${escapeHtml(localClock(t.timestamp, meeting.created_at))}</span>
                                 </div>
                             </div>
                             <div class="text-xs ${String(t.statement || '').startsWith('⚠️') ? 'text-amber-200' : 'text-slate-300'} leading-relaxed pl-7 border-l-2 border-indigo-500/30">
@@ -213,7 +213,7 @@ export function renderActiveMeeting(meeting) {
                     <h4 class="font-bold text-xs text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
                         <span>📜</span> Acta de Acuerdos & Veredicto Consensuado
                     </h4>
-                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-full ${meeting.summary ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/30' : 'bg-slate-900 text-slate-400 border-slate-700'} border font-bold">
+                    <span class="text-[12px] font-mono px-2 py-0.5 rounded-full ${meeting.summary ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/30' : 'bg-slate-900 text-slate-400 border-slate-700'} border font-bold">
                         ${meeting.summary ? `${actionItems.length} acuerdo(s)` : 'En curso'}
                     </span>
                 </div>
@@ -223,24 +223,24 @@ export function renderActiveMeeting(meeting) {
                 </p>
 
                 <div class="p-3 rounded-xl bg-slate-900/90 border border-indigo-500/20 text-xs">
-                    <span class="text-[10px] font-bold uppercase text-slate-400 block mb-0.5">Resolución Adoptada:</span>
+                    <span class="text-[12px] font-bold uppercase text-slate-400 block mb-0.5">Resolución Adoptada:</span>
                     <span class="text-emerald-400 font-semibold">${escapeHtml(meeting.resolution || '—')}</span>
                 </div>
 
                 <!-- Lista de Acciones / Historias acordadas -->
                 <div class="space-y-2 pt-1">
-                    <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Historias de Usuario Resultantes (${actionItems.length}):</span>
+                    <span class="text-[12px] uppercase font-bold text-slate-400 tracking-wider block">Historias de Usuario Resultantes (${actionItems.length}):</span>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                         ${actionItems.map(item => {
                             const r = (appData.roles || []).find(x => x.id === item.assigned_to);
                             return `
                                 <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-                                    <div class="flex items-center justify-between text-[10px]">
+                                    <div class="flex items-center justify-between text-[12px]">
                                         <span class="font-bold text-indigo-400">${item.story_points || 3} pts</span>
                                         <span class="text-slate-400 inline-flex items-center gap-1">${avatarFor(r || item.assigned_to, 24)} ${escapeHtml(roleLabel(r || item.assigned_to))}</span>
                                     </div>
                                     <strong class="text-white block text-xs leading-snug">${escapeHtml(item.title)}</strong>
-                                    <p class="text-[10px] text-slate-400 leading-tight">${escapeHtml(item.dod || '')}</p>
+                                    <p class="text-[12px] text-slate-400 leading-tight">${escapeHtml(item.dod || '')}</p>
                                 </div>
                             `;
                         }).join('')}
@@ -274,11 +274,11 @@ export function renderMeetingsHistory() {
                     <div class="truncate">
                         <div class="flex items-center gap-2">
                             <strong class="text-white truncate">${escapeHtml(m.title)}</strong>
-                            <span class="text-[9px] font-mono px-1.5 py-0.2 rounded ${isConverted ? 'bg-emerald-950 text-emerald-400 border border-emerald-500/20' : 'bg-slate-900 text-slate-400 border border-slate-800'}">
+                            <span class="text-[12px] font-mono px-1.5 py-0.2 rounded ${isConverted ? 'bg-emerald-950 text-emerald-400 border border-emerald-500/20' : 'bg-slate-900 text-slate-400 border border-slate-800'}">
                                 ${isConverted ? '✓ En Backlog' : 'Pendiente'}
                             </span>
                         </div>
-                        <span class="text-[10px] text-slate-500 font-mono">${escapeHtml(m.id)} · ${escapeHtml(localTime(m.created_at))} · ${(m.participants || []).length} agentes</span>
+                        <span class="text-[12px] text-slate-500 font-mono">${escapeHtml(m.id)} · ${escapeHtml(localTime(m.created_at))} · ${(m.participants || []).length} agentes</span>
                     </div>
                 </div>
 

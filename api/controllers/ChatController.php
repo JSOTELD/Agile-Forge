@@ -175,13 +175,15 @@ class ChatController
         header('X-Accel-Buffering: no');
         header('Connection: keep-alive');
 
-        while (@ob_end_flush());
-        @ob_implicit_flush(true);
+        while (ob_get_level() > 0) {
+            ob_end_flush();
+        }
+        ob_implicit_flush(true);
 
         $sendEvent = static function (string $event, array $data): void {
             echo "event: {$event}\n";
             echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . "\n\n";
-            @flush();
+            flush();
         };
 
         $sendEvent('start', ['user_message' => $userMsg]);

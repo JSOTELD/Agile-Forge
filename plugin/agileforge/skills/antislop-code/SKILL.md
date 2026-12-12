@@ -57,6 +57,7 @@ Si dudas, conserva. Borrar un porqué cuesta más que dejar una línea de sobra.
 
 ## Cómo verificar
 - `git diff -U0 | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | grep -vE '^[+-]\s*(//|#|/?\*|\*/)'` debe salir vacío salvo líneas en blanco: el diff solo toca comentarios.
+- Los atributos PHP `#[...]` son código, no comentarios: `git diff -U0 | grep -E '^[+-]\s*#\['` debe salir vacío.
 - `php -l` en cada `.php` tocado y `tsc --noEmit` o el linter en los `.ts`.
 - Cuenta antes/después: `grep -cE '^\s*(//|#|\*)' <archivo>`.
 

@@ -35,7 +35,7 @@ Toda vista que deba funcionar en móvil, sobre todo tablas, Kanban, dashboards y
 4. Repite la medición.
 
 ## Cómo verificar
-- `document.documentElement.scrollWidth <= window.innerWidth` a 320, 360 y 390px.
+- `document.documentElement.scrollWidth <= window.innerWidth` a 320, 360, 768 y 1280px.
 - Ningún texto visible con `font-size` calculado < 12px:
   `[...document.querySelectorAll('body *')].filter(e=>e.innerText&&parseFloat(getComputedStyle(e).fontSize)<12)` devuelve `[]`.
 - Todos los `a, button, input, select, [role=button]` miden ≥ 44×44px (o tienen excepción justificada; los enlaces dentro de un párrafo están exentos por la excepción "en línea" de 2.5.8).
@@ -43,7 +43,7 @@ Toda vista que deba funcionar en móvil, sobre todo tablas, Kanban, dashboards y
 ## Reglas AgileForge
 1. La lista de anti-patrones encontrados y corregidos va en la tarea.
 2. Un desborde horizontal a 320px bloquea la entrega.
-3. Evidencia (capturas a 320/360/390px y salida de las tres comprobaciones) en `submit_for_review`.
+3. Evidencia (capturas a 320/360/768/1280px y salida de las tres comprobaciones) en `submit_for_review`.
 
 ## Fuentes y licencias
 - Redactada para AgileForge a partir de WCAG 2.2 (SC 1.4.10 Reflow, SC 2.5.8 Target Size) y de la documentación de MDN sobre `env()` y unidades `dvh`.

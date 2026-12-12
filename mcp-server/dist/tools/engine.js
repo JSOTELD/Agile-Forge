@@ -11,7 +11,7 @@ function chatReply(res) {
 export function registerEngineTools(server, c) {
     server.registerTool('director_instruction', {
         description: 'Da una instrucción al Director del motor web de AgileForge (requiere motor de IA configurado en la app). Devuelve su respuesta y acciones.',
-        inputSchema: { instruction: z.string().min(3) },
+        inputSchema: { instruction: z.string().max(20000).min(3) },
         annotations: WRITE,
     }, async (a) => {
         try {
@@ -23,7 +23,7 @@ export function registerEngineTools(server, c) {
     });
     server.registerTool('ask_agent', {
         description: 'Consulta a un rol mediante el motor de IA de la app (requiere motor configurado).',
-        inputSchema: { role_id: z.string().describe('Ej. project_manager, backend_architect'), message: z.string().min(2) },
+        inputSchema: { role_id: z.string().max(20000).describe('Ej. project_manager, backend_architect'), message: z.string().max(20000).min(2) },
         annotations: WRITE,
     }, async (a) => {
         try {

@@ -4,7 +4,7 @@ require_once __DIR__ . '/api/bootstrap.php';
 \AgileForge\Bootstrap::guardPage();
 $apiToken = \AgileForge\Bootstrap::getToken();
 // Versión real del plugin (una sola fuente: el manifiesto), para no mostrar un número escrito a mano
-$afManifest = json_decode((string)@file_get_contents(__DIR__ . '/plugin/agileforge/.claude-plugin/plugin.json'), true);
+$afManifest = json_decode((string)file_get_contents(__DIR__ . '/plugin/agileforge/.claude-plugin/plugin.json'), true);
 $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($afManifest['version'] ?? '')) ? $afManifest['version'] : '';
 ?>
 <!DOCTYPE html>
@@ -611,16 +611,16 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
             .app-project select { flex: 1; max-width: none; }
             .app-actions { margin-left: auto; }
         }
-        .tab-count { font-size: 10px; padding: 0 .4rem; border-radius: 9999px; font-family: 'JetBrains Mono', ui-monospace, monospace; background: rgba(148, 163, 184, .16); color: #cbd5e1; }
+        .tab-count { font-size: 12px; padding: 0 .4rem; border-radius: 9999px; font-family: 'JetBrains Mono', ui-monospace, monospace; background: rgba(148, 163, 184, .16); color: #cbd5e1; }
         .tab-active .tab-count { background: rgba(255, 255, 255, .22); color: #fff; }
-        .cap-chip { font-size: 10px; padding: .1rem .45rem; border-radius: .4rem; background: rgba(99, 102, 241, .12); border: 1px solid rgba(129, 140, 248, .28); color: #c7d2fe; }
+        .cap-chip { font-size: 12px; padding: .1rem .45rem; border-radius: .4rem; background: rgba(99, 102, 241, .12); border: 1px solid rgba(129, 140, 248, .28); color: #c7d2fe; }
         .cap-chip-none { background: rgba(148, 163, 184, .1); border-color: rgba(148, 163, 184, .25); color: #94a3b8; }
         html.theme-light .cap-chip, html.theme-paper .cap-chip { background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }
         html.theme-light .cap-chip-none, html.theme-paper .cap-chip-none { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
         .hdr-icon-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 34px; padding: 0 .45rem; border-radius: .7rem; background: rgba(15, 23, 42, .9); border: 1px solid #1e293b; color: #cbd5e1; font-size: 13px; font-weight: 700; transition: border-color .15s, background .15s; flex: none; }
         .hdr-icon-btn:hover { background: #1e293b; border-color: rgba(129, 140, 248, .5); }
         @media (pointer: coarse) { .hdr-icon-btn { min-width: 44px; height: 44px; } }
-        .hdr-chip { font-size: 9px; padding: .05rem .4rem; border-radius: .375rem; font-family: 'JetBrains Mono', ui-monospace, monospace; background: rgba(245, 158, 11, .14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, .3); white-space: nowrap; }
+        .hdr-chip { font-size: 12px; padding: .05rem .4rem; border-radius: .375rem; font-family: 'JetBrains Mono', ui-monospace, monospace; background: rgba(245, 158, 11, .14); color: #fcd34d; border: 1px solid rgba(245, 158, 11, .3); white-space: nowrap; }
         .btn-primary { display: inline-flex; align-items: center; gap: .35rem; height: 34px; padding: 0 .85rem; border-radius: .7rem; background: #4f46e5; color: #fff; font-size: 12px; font-weight: 700; border: 1px solid #4f46e5; box-shadow: 0 6px 16px -6px rgba(79, 70, 229, .7); white-space: nowrap; transition: background .15s; flex: none; }
         .btn-primary:hover { background: #6366f1; }
         @media (pointer: coarse) { .btn-primary { height: 44px; } }
@@ -628,7 +628,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         /* Panel de ajustes */
         .settings-menu { position: absolute; right: 0; top: calc(100% + .5rem); width: min(21rem, calc(100vw - 2rem)); max-height: min(80vh, 36rem); overflow-y: auto; padding: .75rem; border-radius: 1rem; background: #0b1020; border: 1px solid #1e293b; box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .7); z-index: 60; }
         .settings-menu.hidden { display: none; }
-        .settings-menu-title { margin: .55rem 0 .35rem; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; }
+        .settings-menu-title { margin: .55rem 0 .35rem; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; }
         .settings-menu-title:first-child { margin-top: 0; }
         .settings-menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
         .settings-menu-grid .col-span-2 { grid-column: span 2; }
@@ -674,12 +674,12 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         /* Bloque de revisión en el detalle de la historia */
         .review-block { border: 1px solid #1e293b; border-radius: .9rem; padding: .75rem; background: rgba(2, 6, 23, .6); display: grid; gap: .6rem; }
         .review-block.hidden { display: none; }
-        .review-block h4 { margin: 0; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; }
+        .review-block h4 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #94a3b8; }
         .review-block dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: .25rem .75rem; font-size: 11px; }
         .review-block dt { color: #94a3b8; }
         .review-block dd { margin: 0; color: #e2e8f0; min-width: 0; overflow-wrap: anywhere; }
         .review-block ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .15rem; }
-        .review-block code { font-size: 10px; }
+        .review-block code { font-size: 12px; }
         .review-wait { font-size: 11px; color: #fcd34d; }
         html.theme-light .review-block, html.theme-paper .review-block { background: #f8fafc; border-color: #cbd5e1; }
         html.theme-light .review-block dd, html.theme-paper .review-block dd { color: #0f172a; }
@@ -688,7 +688,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         html.theme-light .review-wait, html.theme-paper .review-wait { color: #92400e; }
 
         /* Firma humana en la tarjeta */
-        .qa-signoff-banner { display: flex; align-items: center; gap: .3rem; padding: .25rem .5rem; border-radius: .75rem; font-size: 10px; font-weight: 700; background: #052e16; color: #86efac; border: 1px solid rgba(34, 197, 94, .45); }
+        .qa-signoff-banner { display: flex; align-items: center; gap: .3rem; padding: .25rem .5rem; border-radius: .75rem; font-size: 12px; font-weight: 700; background: #052e16; color: #86efac; border: 1px solid rgba(34, 197, 94, .45); }
         .btn-sign { display: flex; align-items: center; justify-content: center; gap: .4rem; width: 100%; min-height: 34px; padding: .3rem .6rem; border-radius: .75rem; background: #047857; color: #fff; font-size: 12px; font-weight: 700; border: 1px solid #047857; transition: background .15s; }
         .btn-sign:hover { background: #059669; }
         @media (pointer: coarse) { .btn-sign { min-height: 44px; } }
@@ -788,7 +788,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         html.theme-light .role-avatar, html.theme-paper .role-avatar { background: #f1f5f9; box-shadow: 0 0 0 1px rgba(15, 23, 42, .18), 0 1px 2px rgba(15, 23, 42, .06); }
 
         /* Prioridad: color + icono + texto (nunca solo color) */
-        .prio-badge { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .4rem; border-radius: .375rem; border: 1px solid transparent; font-size: 10px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+        .prio-badge { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .4rem; border-radius: .375rem; border: 1px solid transparent; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
         .prio-badge > span { font-size: 7px; letter-spacing: -1px; }
         .prio-critica { background: #450a0a; color: #fecaca; border-color: rgba(248, 113, 113, .55); }
         .prio-alta    { background: #431407; color: #fed7aa; border-color: rgba(251, 146, 60, .5); }
@@ -805,7 +805,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
         @media (pointer: coarse), (max-width: 767px) { .card-move-btn { min-width: 44px; min-height: 44px; } }
 
         /* Aviso de revisión rápida en la tarjeta */
-        .quick-review-note { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .45rem; border-radius: .5rem; font-size: 10px; font-weight: 700; background: #451a03; color: #fcd34d; border: 1px solid rgba(245, 158, 11, .4); }
+        .quick-review-note { display: inline-flex; align-items: center; gap: .3rem; padding: .1rem .45rem; border-radius: .5rem; font-size: 12px; font-weight: 700; background: #451a03; color: #fcd34d; border: 1px solid rgba(245, 158, 11, .4); }
         html.theme-light .quick-review-note, html.theme-paper .quick-review-note { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
 
         /* Columna vacía */
@@ -879,7 +879,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 </span>
                 <span class="app-brand-text">
                     <span class="font-extrabold text-base text-white tracking-tight leading-none">AgileForge</span>
-                    <span class="app-brand-sub text-[10px] text-slate-400 leading-tight" data-i18n="subtitle">Tu equipo de agentes de IA para Claude Code</span>
+                    <span class="app-brand-sub text-[12px] text-slate-400 leading-tight" data-i18n="subtitle">Tu equipo de agentes de IA para Claude Code</span>
                 </span>
             </a>
 
@@ -939,7 +939,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <h4 class="font-bold text-white flex items-center gap-1.5">
                                 <span>🕸️</span> Salud de Grafos
                             </h4>
-                            <span id="graph-health-badge-status" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Cargando…</span>
+                            <span id="graph-health-badge-status" class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">Cargando…</span>
                         </div>
 
                         <!-- Grafo de Código (Graphify) -->
@@ -947,12 +947,12 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="font-bold text-slate-200 block text-[11px] flex items-center gap-1">
                                 <span>📦</span> Grafo de Código (Graphify)
                             </span>
-                            <div class="grid grid-cols-3 gap-1 text-[10px] font-mono text-slate-400 py-1">
+                            <div class="grid grid-cols-3 gap-1 text-[12px] font-mono text-slate-400 py-1">
                                 <div>Nodos: <strong id="graph-stat-nodes" class="text-indigo-300">—</strong></div>
                                 <div>Aristas: <strong id="graph-stat-edges" class="text-indigo-300">—</strong></div>
                                 <div>Comunidades: <strong id="graph-stat-communities" class="text-indigo-300">—</strong></div>
                             </div>
-                            <p class="text-[10px] text-slate-500 font-mono" id="graph-stat-commit">Commit: —</p>
+                            <p class="text-[12px] text-slate-500 font-mono" id="graph-stat-commit">Commit: —</p>
                         </div>
 
                         <!-- Bóveda Obsidian (Bitácora) -->
@@ -960,7 +960,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="font-bold text-slate-200 block text-[11px] flex items-center gap-1">
                                 <span>📓</span> Bóveda Obsidian
                             </span>
-                            <p class="text-[10px] text-slate-400 font-mono" id="graph-stat-vault">Notas: — · Actualizado: —</p>
+                            <p class="text-[12px] text-slate-400 font-mono" id="graph-stat-vault">Notas: — · Actualizado: —</p>
                         </div>
 
                         <!-- Acciones -->
@@ -1086,7 +1086,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 <!-- Métricas Numéricas del Sprint -->
                 <div class="sprint-stats bg-slate-950/80 border border-slate-800/80 px-4 py-2.5 rounded-2xl">
                     <div>
-                        <span class="text-[9px] uppercase font-bold text-slate-400 block tracking-wider" data-i18n="sprint_points_lbl" data-i18n-title="sprint_points_tip" title="Puntos completados / puntos planificados para el sprint">Hechos / plan</span>
+                        <span class="text-[12px] uppercase font-bold text-slate-400 block tracking-wider" data-i18n="sprint_points_lbl" data-i18n-title="sprint_points_tip" title="Puntos completados / puntos planificados para el sprint">Hechos / plan</span>
                         <div class="text-base font-extrabold text-indigo-400 font-mono flex items-baseline gap-1">
                             <span id="sprint-points-done">0</span>
                             <span class="text-xs text-slate-500">/ <span id="sprint-velocity">24</span> pts</span>
@@ -1094,7 +1094,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </div>
                     <div class="sprint-stats-sep" aria-hidden="true"></div>
                     <div>
-                        <span class="text-[9px] uppercase font-bold text-slate-400 block tracking-wider">Días Restantes</span>
+                        <span class="text-[12px] uppercase font-bold text-slate-400 block tracking-wider">Días Restantes</span>
                         <div class="text-base font-extrabold text-amber-400 font-mono flex items-baseline gap-1">
                             <span id="sprint-days-remaining">4</span>
                             <span class="text-xs text-slate-500">días</span>
@@ -1102,14 +1102,14 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </div>
                     <div class="sprint-stats-sep" aria-hidden="true"></div>
                     <div>
-                        <span class="text-[9px] uppercase font-bold text-slate-400 block tracking-wider">Cumplimiento DoD</span>
+                        <span class="text-[12px] uppercase font-bold text-slate-400 block tracking-wider">Cumplimiento DoD</span>
                         <div class="text-base font-extrabold text-emerald-400 font-mono" id="sprint-dod-pct">
                             0%
                         </div>
                     </div>
                     <div class="sprint-stats-sep" aria-hidden="true"></div>
                     <div class="cursor-pointer hover:opacity-80 transition group" onclick="openCostsModal()" title="Ver auditoría contable de tokens y costos por agente">
-                        <span class="text-[9px] uppercase font-bold text-slate-400 block tracking-wider group-hover:text-purple-300">Inversión IA</span>
+                        <span class="text-[12px] uppercase font-bold text-slate-400 block tracking-wider group-hover:text-purple-300">Inversión IA</span>
                         <div class="text-base font-extrabold text-purple-400 font-mono flex items-baseline gap-1">
                             <span id="sprint-total-cost">$0.00</span>
                             <span id="sprint-total-tokens-wrap" class="text-xs text-slate-500 font-normal">(<span id="sprint-total-tokens">0</span> tok)</span>
@@ -1120,7 +1120,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <!-- Barra Visual de Progreso del Sprint -->
             <div class="space-y-1">
-                <div class="flex justify-between items-center text-[10px] text-slate-400 font-mono">
+                <div class="flex justify-between items-center text-[12px] text-slate-400 font-mono">
                     <span>Avance hacia la Definition of Done</span>
                     <span id="progress-bar-text">0% completado</span>
                 </div>
@@ -1166,7 +1166,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         <!-- Dinámicos -->
                     </select>
 
-                    <span id="kanban-filter-count" class="text-[10px] font-mono text-slate-400 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
+                    <span id="kanban-filter-count" class="text-[12px] font-mono text-slate-400 px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 whitespace-nowrap">
                         Cargando...
                     </span>
 
@@ -1183,7 +1183,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
                             <h4 class="font-bold text-xs uppercase tracking-wider text-slate-200">Backlog</h4>
                         </div>
-                        <span id="col-count-backlog" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">0 pts</span>
+                        <span id="col-count-backlog" class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">0 pts</span>
                     </div>
                     <div id="col-backlog" class="p-3 space-y-3 overflow-y-auto flex-1">
                         <!-- Tarjetas dinámicas -->
@@ -1197,7 +1197,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
                             <h4 class="font-bold text-xs uppercase tracking-wider text-amber-300">En Progreso</h4>
                         </div>
-                        <span id="col-count-en_progreso" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-950/60 text-amber-300 border border-amber-500/20">0 pts</span>
+                        <span id="col-count-en_progreso" class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-amber-950/60 text-amber-300 border border-amber-500/20">0 pts</span>
                     </div>
                     <div id="col-en_progreso" class="p-3 space-y-3 overflow-y-auto flex-1">
                         <!-- Tarjetas dinámicas -->
@@ -1211,7 +1211,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span>
                             <h4 class="font-bold text-xs uppercase tracking-wider text-purple-300">En Revisión (DoD)</h4>
                         </div>
-                        <span id="col-count-revision" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-950/60 text-purple-300 border border-purple-500/20">0 pts</span>
+                        <span id="col-count-revision" class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-purple-950/60 text-purple-300 border border-purple-500/20">0 pts</span>
                     </div>
                     <div id="col-revision" class="p-3 space-y-3 overflow-y-auto flex-1">
                         <!-- Tarjetas dinámicas -->
@@ -1225,7 +1225,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
                             <h4 class="font-bold text-xs uppercase tracking-wider text-emerald-300">Completadas</h4>
                         </div>
-                        <span id="col-count-completada" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-300 border border-emerald-500/20">0 pts</span>
+                        <span id="col-count-completada" class="text-[12px] font-mono px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-300 border border-emerald-500/20">0 pts</span>
                     </div>
                     <div id="col-completada" class="p-3 space-y-3 overflow-y-auto flex-1">
                         <!-- Tarjetas dinámicas -->
@@ -1245,7 +1245,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         </span>
                     </span>
                     <span class="flex items-center gap-2 flex-none">
-                        <span id="director-engine-badge" class="text-[10px] font-mono px-2 py-0.5 rounded-full border bg-slate-950 border-amber-500/40 text-amber-200">…</span>
+                        <span id="director-engine-badge" class="text-[12px] font-mono px-2 py-0.5 rounded-full border bg-slate-950 border-amber-500/40 text-amber-200">…</span>
                         <span class="director-chevron" aria-hidden="true">▾</span>
                     </span>
                 </summary>
@@ -1256,7 +1256,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                               class="flex-1 px-3.5 py-2.5 rounded-2xl bg-slate-950 border border-slate-700 text-slate-100 text-xs outline-none focus:border-amber-500 resize-y min-h-[44px]"></textarea>
                     <button type="submit" id="director-send-btn" class="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-500/20 whitespace-nowrap" data-i18n="director_send">Dar instrucción</button>
                 </form>
-                <div class="flex flex-wrap gap-1.5 text-[10px]">
+                <div class="flex flex-wrap gap-1.5 text-[12px]">
                     <span class="text-slate-500" data-i18n="director_quick">Rápidas:</span>
                     <button type="button" onclick="quickDirector('status')" class="px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700" data-i18n="director_q_status">📊 Estado del sprint</button>
                     <button type="button" onclick="quickDirector('backlog')" class="px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700" data-i18n="director_q_backlog">🧭 Ordenar backlog</button>
@@ -1279,7 +1279,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
                             <span class="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
                         </span>
-                        <span class="text-[10px] font-mono text-indigo-400 bg-indigo-950/60 px-2 py-0.5 rounded-full border border-indigo-500/30">
+                        <span class="text-[12px] font-mono text-indigo-400 bg-indigo-950/60 px-2 py-0.5 rounded-full border border-indigo-500/30">
                             En vivo · SQLite WAL
                         </span>
                     </div>
@@ -1300,7 +1300,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         <div>
                             <div class="flex items-center gap-2">
                                 <h3 class="font-black text-xl text-white">Laboratorio Heurístico UX/UI & Auditoría en Vivo</h3>
-                                <span class="text-[10px] px-2.5 py-0.5 rounded-full bg-pink-500/10 text-pink-300 border border-pink-500/30 font-mono font-bold">10 Heurísticas de Nielsen</span>
+                                <span class="text-[12px] px-2.5 py-0.5 rounded-full bg-pink-500/10 text-pink-300 border border-pink-500/30 font-mono font-bold">10 Heurísticas de Nielsen</span>
                             </div>
                             <p class="text-xs text-pink-300/90">
                                 Métricas reales calculadas sobre el DOM y checklist interactivo evaluado por <strong>Pixel Master</strong> y <strong>The Visionary</strong>.
@@ -1311,9 +1311,9 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                 <div class="flex items-center gap-4">
                     <div class="text-right">
-                        <span class="text-[9px] uppercase font-bold text-slate-400 block tracking-wider">Cumplimiento Heurístico</span>
+                        <span class="text-[12px] uppercase font-bold text-slate-400 block tracking-wider">Cumplimiento Heurístico</span>
                         <div id="ux-overall-score" class="text-3xl font-black text-pink-400 font-mono">92%</div>
-                        <span class="text-[9px] text-slate-500 font-mono block">Persistido en SQLite</span>
+                        <span class="text-[12px] text-slate-500 font-mono block">Persistido en SQLite</span>
                     </div>
                     <div class="flex flex-col gap-2">
                         <button onclick="renderUxHonestView()" id="apply-ux-btn" class="px-4 py-2 bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 hover:from-pink-500 hover:to-indigo-500 text-white font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-2 whitespace-nowrap glow-fx">
@@ -1335,7 +1335,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         </h4>
                         <p class="text-xs text-slate-400" data-i18n="ux_goals_sub">Son metas, no mediciones. Lo que sí se mide está en el escaneo del DOM y en el checklist de abajo.</p>
                     </div>
-                    <span class="text-[10px] font-mono text-slate-300 bg-slate-950 px-2 py-0.5 rounded-full border border-slate-700" data-i18n="ux_goals_badge">
+                    <span class="text-[12px] font-mono text-slate-300 bg-slate-950 px-2 py-0.5 rounded-full border border-slate-700" data-i18n="ux_goals_badge">
                         6 objetivos
                     </span>
                 </div>
@@ -1399,7 +1399,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="text-lg">🎨</span>
                             <span>Inspección de Accesibilidad & DOM (Pixel Master)</span>
                         </div>
-                        <span class="text-[10px] font-mono text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/20">DOM en Vivo</span>
+                        <span class="text-[12px] font-mono text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/20">DOM en Vivo</span>
                     </div>
                     <p id="ux-specialist-notes" class="text-xs text-slate-300 leading-relaxed">
                         Cargando evaluación del DOM...
@@ -1411,7 +1411,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                             <span class="text-lg">💡</span>
                             <span>Métricas de Viewport & Ergonomía (The Visionary)</span>
                         </div>
-                        <span class="text-[10px] font-mono text-pink-400 bg-pink-950/80 px-2 py-0.5 rounded border border-pink-500/20">Responsividad Real</span>
+                        <span class="text-[12px] font-mono text-pink-400 bg-pink-950/80 px-2 py-0.5 rounded border border-pink-500/20">Responsividad Real</span>
                     </div>
                     <p id="ux-designer-notes" class="text-xs text-slate-300 leading-relaxed">
                         Cargando métricas de ventana...
@@ -1442,7 +1442,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                 <div class="flex items-center gap-3">
                     <div class="text-right">
-                        <span class="text-[9px] uppercase font-bold text-slate-400 block tracking-wider">Blindaje Legal</span>
+                        <span class="text-[12px] uppercase font-bold text-slate-400 block tracking-wider">Blindaje Legal</span>
                         <div id="legal-overall-score" class="text-2xl font-black text-amber-400 font-mono" data-i18n="legal_not_audited">Sin auditar</div>
                     </div>
                     <button onclick="runLegalWorkspaceAudit(true)" id="run-legal-audit-btn" class="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl shadow-lg transition flex items-center gap-1.5 whitespace-nowrap">
@@ -1469,7 +1469,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div>
-                        <label for="legal-gen-type" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Tipo de Documento</label>
+                        <label for="legal-gen-type" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Tipo de Documento</label>
                         <select id="legal-gen-type" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none">
                             <option value="terminos">Términos y Condiciones de Servicio & Exención</option>
                             <option value="privacidad">Política de Privacidad y Protección de Datos</option>
@@ -1477,7 +1477,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         </select>
                     </div>
                     <div>
-                        <label for="legal-gen-name" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Nombre Comercial del Proyecto</label>
+                        <label for="legal-gen-name" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Nombre Comercial del Proyecto</label>
                         <input type="text" id="legal-gen-name" value="" placeholder="Nombre comercial (por defecto, el del proyecto)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none">
                     </div>
                     <div class="flex items-end gap-2">
@@ -1511,7 +1511,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         <div>
                             <div class="flex items-center gap-2">
                                 <h3 class="font-black text-xl text-white">Sala de Reuniones Multi-Agente & Consejos Ágiles</h3>
-                                <span class="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/30 font-mono font-bold">Colaboración Sinérgica</span>
+                                <span class="text-[12px] px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/30 font-mono font-bold">Colaboración Sinérgica</span>
                             </div>
                             <p class="text-xs text-purple-300/90">
                                 Reúne a 2 o más agentes especializados para <strong>sesiones de brainstorming e innovación</strong> o <strong>toma de decisiones de arquitectura (ADR)</strong>.
@@ -1529,12 +1529,12 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <!-- Presets Rápidos de Convocatoria (1 Clic) -->
             <div class="space-y-2">
-                <span class="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Convocatorias Rápidas Preconfiguradas:</span>
+                <span class="text-[12px] uppercase font-bold text-slate-400 tracking-wider">Convocatorias Rápidas Preconfiguradas:</span>
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <button type="button" onclick="launchPresetMeeting('brainstorming_ux')" class="text-left p-3.5 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-pink-500/20 hover:border-pink-500/40 transition group space-y-1.5">
                         <div class="flex items-center justify-between">
                             <span class="text-lg">💡</span>
-                            <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-pink-950/60 text-pink-300 border border-pink-500/20">Brainstorming</span>
+                            <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-pink-950/60 text-pink-300 border border-pink-500/20">Brainstorming</span>
                         </div>
                         <h5 class="font-bold text-white group-hover:text-pink-300 transition">Innovación & Deleite UX</h5>
                         <p class="text-[11px] text-slate-400 leading-tight">The Visionary + Pixel Master + The Orchestrator</p>
@@ -1543,7 +1543,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     <button type="button" onclick="launchPresetMeeting('adr_architecture')" class="text-left p-3.5 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-indigo-500/20 hover:border-indigo-500/40 transition group space-y-1.5">
                         <div class="flex items-center justify-between">
                             <span class="text-lg">🏛️</span>
-                            <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/20">Decisión ADR</span>
+                            <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-indigo-950/60 text-indigo-300 border border-indigo-500/20">Decisión ADR</span>
                         </div>
                         <h5 class="font-bold text-white group-hover:text-indigo-300 transition">Consejo de Arquitectura</h5>
                         <p class="text-[11px] text-slate-400 leading-tight">Lead Architect + Backend Master + QA Sentinel</p>
@@ -1552,7 +1552,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     <button type="button" onclick="launchPresetMeeting('legal_compliance')" class="text-left p-3.5 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-amber-500/20 hover:border-amber-500/40 transition group space-y-1.5">
                         <div class="flex items-center justify-between">
                             <span class="text-lg">⚖️</span>
-                            <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-amber-950/60 text-amber-300 border border-amber-500/20">Compliance</span>
+                            <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-amber-950/60 text-amber-300 border border-amber-500/20">Compliance</span>
                         </div>
                         <h5 class="font-bold text-white group-hover:text-amber-300 transition">Comité de Blindaje Legal</h5>
                         <p class="text-[11px] text-slate-400 leading-tight">The Legal Shield + QA Guard + The Orchestrator</p>
@@ -1561,7 +1561,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     <button type="button" onclick="launchPresetMeeting('full_squad')" class="text-left p-3.5 rounded-2xl bg-slate-900/80 hover:bg-slate-800 border border-purple-500/20 hover:border-purple-500/40 transition group space-y-1.5">
                         <div class="flex items-center justify-between">
                             <span class="text-lg">🚀</span>
-                            <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-purple-950/60 text-purple-300 border border-purple-500/20">Plenaria</span>
+                            <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-purple-950/60 text-purple-300 border border-purple-500/20">Plenaria</span>
                         </div>
                         <h5 class="font-bold text-white group-hover:text-purple-300 transition">Reunión Plenaria de Escuadrón</h5>
                         <p class="text-[11px] text-slate-400 leading-tight">Los 7 Agentes Especialistas</p>
@@ -1580,7 +1580,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div>
-                        <label for="meet-type-select" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Propósito de la Sesión *</label>
+                        <label for="meet-type-select" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Propósito de la Sesión *</label>
                         <select id="meet-type-select" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none">
                             <option value="brainstorming">💡 Brainstorming e Innovación Radical</option>
                             <option value="decision">🏛️ Toma de Decisiones Técnicas & Arquitectura (ADR)</option>
@@ -1588,7 +1588,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </div>
 
                     <div class="sm:col-span-2">
-                        <label for="meet-topic-input" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Tema / Objetivo de Debate *</label>
+                        <label for="meet-topic-input" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Tema / Objetivo de Debate *</label>
                         <input type="text" id="meet-topic-input" placeholder="Ej: Definir la estrategia de persistencia transaccional y caching..."
                                class="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500">
                     </div>
@@ -1596,7 +1596,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                 <!-- Selección de Participantes -->
                 <div class="space-y-1.5 text-xs">
-                    <label class="block text-slate-400 uppercase font-bold text-[10px]">Agentes Convocados (Mínimo 2) *</label>
+                    <label class="block text-slate-400 uppercase font-bold text-[12px]">Agentes Convocados (Mínimo 2) *</label>
                     <div id="meet-participants-selector" class="flex flex-wrap gap-2 p-2 bg-slate-950 border border-slate-800 rounded-2xl">
                         <!-- Chips dinámicos con checkboxes -->
                     </div>
@@ -1621,7 +1621,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     <h4 class="font-bold text-sm text-white flex items-center gap-2">
                         <span>📜</span> Archivo de Actas & Reuniones Pasadas
                     </h4>
-                    <span id="meetings-history-count" class="text-[10px] font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded-full">0 actas</span>
+                    <span id="meetings-history-count" class="text-[12px] font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded-full">0 actas</span>
                 </div>
 
                 <div id="meetings-history-list" class="space-y-2 max-h-60 overflow-y-auto">
@@ -1701,7 +1701,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
             <!-- Mensajes dinámicos -->
         </div>
 
-        <div class="px-4 py-1.5 border-t border-slate-800/80 bg-slate-950 flex gap-1.5 overflow-x-auto text-[10px]">
+        <div class="px-4 py-1.5 border-t border-slate-800/80 bg-slate-950 flex gap-1.5 overflow-x-auto text-[12px]">
             <button onclick="quickChatPrompt('¿Cómo podemos optimizar la accesibilidad WCAG y el contraste de colores?')" class="whitespace-nowrap px-2 py-1 rounded-md bg-pink-950/60 hover:bg-pink-900/60 text-pink-300 border border-pink-500/30">
                 🎨 Mejora UX/UI
             </button>
@@ -1741,7 +1741,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <div class="space-y-3 text-xs">
                 <div>
-                    <label class="block text-slate-400 uppercase font-bold text-[10px] mb-1.5">Paleta de Diseño</label>
+                    <label class="block text-slate-400 uppercase font-bold text-[12px] mb-1.5">Paleta de Diseño</label>
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button" onclick="selectTheme('obsidian')" class="p-2.5 rounded-xl border border-slate-700 hover:border-indigo-500 bg-[#070a12] text-left flex items-center gap-2 transition theme-option" id="theme-opt-obsidian">
                             <span class="w-3 h-3 rounded-full bg-slate-400"></span>
@@ -1771,7 +1771,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 </div>
 
                 <div>
-                    <label class="block text-slate-400 uppercase font-bold text-[10px] mb-1.5">Densidad de Información</label>
+                    <label class="block text-slate-400 uppercase font-bold text-[12px] mb-1.5">Densidad de Información</label>
                     <div class="grid grid-cols-2 gap-2">
                         <button type="button" onclick="setDensity('comfortable')" id="density-btn-comfortable" class="p-2.5 rounded-xl border border-indigo-500 bg-slate-950 font-bold text-white text-center">
                             👌 Cómodo (Default)
@@ -1799,7 +1799,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     <div>
                         <div class="flex items-center gap-2">
                             <h3 class="font-extrabold text-base sm:text-lg text-white tracking-tight" data-i18n="manual_title">Manual de Inicio Rápido para Novatos</h3>
-                            <span class="text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">Paso a Paso</span>
+                            <span class="text-[12px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">Paso a Paso</span>
                         </div>
                         <p class="text-xs text-slate-400 mt-0.5" data-i18n="manual_subtitle">Aprende a usar AgileForge y a colaborar con agentes de IA sin complicaciones.</p>
                     </div>
@@ -1913,19 +1913,19 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono text-center">
                         <div class="p-2 rounded-xl bg-slate-900 border border-slate-800">
                             <span class="text-indigo-400 font-bold block text-xs">Ctrl + K</span>
-                            <span class="text-slate-400 text-[10px]">Buscar historias</span>
+                            <span class="text-slate-400 text-[12px]">Buscar historias</span>
                         </div>
                         <div class="p-2 rounded-xl bg-slate-900 border border-slate-800">
                             <span class="text-amber-400 font-bold block text-xs">Alt + M</span>
-                            <span class="text-slate-400 text-[10px]">Abrir este manual</span>
+                            <span class="text-slate-400 text-[12px]">Abrir este manual</span>
                         </div>
                         <div class="p-2 rounded-xl bg-slate-900 border border-slate-800">
                             <span class="text-emerald-400 font-bold block text-xs">Alt + 1..5</span>
-                            <span class="text-slate-400 text-[10px]">Cambiar pestañas</span>
+                            <span class="text-slate-400 text-[12px]">Cambiar pestañas</span>
                         </div>
                         <div class="p-2 rounded-xl bg-slate-900 border border-slate-800">
                             <span class="text-rose-400 font-bold block text-xs">ESC</span>
-                            <span class="text-slate-400 text-[10px]">Cerrar modales</span>
+                            <span class="text-slate-400 text-[12px]">Cerrar modales</span>
                         </div>
                     </div>
                 </div>
@@ -1946,7 +1946,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 <span class="text-slate-400 text-lg">🔍</span>
                 <input aria-label="Buscar comando o historia" type="text" id="palette-search-input" oninput="handlePaletteSearch()" placeholder="Escribe un comando o busca una historia..."
                        class="w-full bg-transparent text-white font-medium text-sm outline-none placeholder-slate-500">
-                <kbd class="text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-700 font-mono text-slate-400">ESC</kbd>
+                <kbd class="text-[12px] bg-slate-950 px-2 py-0.5 rounded border border-slate-700 font-mono text-slate-400">ESC</kbd>
             </div>
 
             <div id="palette-results" class="max-h-80 overflow-y-auto space-y-1 text-xs">
@@ -1968,7 +1968,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 Ingresa la ruta absoluta de la carpeta sobre la cual operarán los agentes (ej: el repo del proyecto en desarrollo).
             </p>
             <div>
-                <label for="workspace-input" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Ruta del Proyecto</label>
+                <label for="workspace-input" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Ruta del Proyecto</label>
                 <input type="text" id="workspace-input" placeholder="Ej: D:\xampp\htdocs\mi-proyecto"
                        class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-indigo-500 outline-none">
             </div>
@@ -2027,7 +2027,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div>
-                    <label for="jurisdiction-select" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">País / Marco Jurídico *</label>
+                    <label for="jurisdiction-select" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">País / Marco Jurídico *</label>
                     <select id="jurisdiction-select" onchange="handleCountryPresetChange(this.value)"
                             class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-medium text-xs focus:border-amber-500 outline-none">
                         <option value="PE">🇵🇪 Perú (LPDP, INDECOPI, SUNAT)</option>
@@ -2042,7 +2042,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </select>
                 </div>
                 <div>
-                    <label class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Nombre & Bandera Personalizados</label>
+                    <label class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Nombre & Bandera Personalizados</label>
                     <div class="flex gap-2">
                         <input aria-label="Bandera personalizada" type="text" id="custom-flag-input" placeholder="Bandera (ej: 🇵🇪)" class="w-16 px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-center text-sm outline-none focus:border-amber-500">
                         <input aria-label="Nombre de país personalizado" type="text" id="custom-country-input" placeholder="Nombre de país..." class="flex-1 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs outline-none focus:border-amber-500">
@@ -2052,8 +2052,8 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <div class="space-y-2">
                 <div class="flex items-center justify-between">
-                    <label class="block text-slate-400 uppercase font-bold text-[10px]">Normativas Legales Activas a Auditar</label>
-                    <span id="active-regs-badge" class="text-[10px] font-mono text-amber-300 bg-amber-950/70 px-2 py-0.5 rounded-full border border-amber-500/20">0 activas</span>
+                    <label class="block text-slate-400 uppercase font-bold text-[12px]">Normativas Legales Activas a Auditar</label>
+                    <span id="active-regs-badge" class="text-[12px] font-mono text-amber-300 bg-amber-950/70 px-2 py-0.5 rounded-full border border-amber-500/20">0 activas</span>
                 </div>
 
                 <div id="regulations-list" class="max-h-40 overflow-y-auto space-y-1.5 p-1">
@@ -2069,7 +2069,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </button>
                 </div>
 
-                <div class="flex items-center gap-1.5 flex-wrap pt-1 text-[10px]">
+                <div class="flex items-center gap-1.5 flex-wrap pt-1 text-[12px]">
                     <span class="text-slate-500 font-medium">Sugerencias rápidas:</span>
                     <button type="button" onclick="quickAddRegulation('Libro de Reclamaciones Virtual Obligatorio')" class="px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700">+ Libro de Reclamaciones</button>
                     <button type="button" onclick="quickAddRegulation('Política de Privacidad y Consentimiento Expreso (PII)')" class="px-2 py-0.5 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700">+ Privacidad PII</button>
@@ -2126,7 +2126,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
             <div class="space-y-3 text-xs">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label for="ai-provider-select" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Proveedor de IA (Engine / API) *</label>
+                        <label for="ai-provider-select" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Proveedor de IA (Engine / API) *</label>
                         <select id="ai-provider-select" onchange="handleProviderChange(this.value)"
                                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-medium text-xs focus:border-purple-500 outline-none">
                             <option value="anthropic">🟣 Anthropic Claude (Claude Code / API)</option>
@@ -2138,7 +2138,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </div>
 
                     <div>
-                        <label for="ai-model-select" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Modelo Específico *</label>
+                        <label for="ai-model-select" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Modelo Específico *</label>
                         <select id="ai-model-select"
                                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-medium text-xs focus:border-purple-500 outline-none">
                             <!-- Opciones dinámicas -->
@@ -2148,7 +2148,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label for="ai-execution-mode" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Modo de Ejecución</label>
+                        <label for="ai-execution-mode" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Modo de Ejecución</label>
                         <select id="ai-execution-mode"
                                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-medium text-xs focus:border-purple-500 outline-none">
                             <option value="cli">💻 Modo Terminal / CLI (Claude Code, agy, ollama)</option>
@@ -2157,7 +2157,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </div>
 
                     <div>
-                        <label for="ai-endpoint-input" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Endpoint / URL de Conexión</label>
+                        <label for="ai-endpoint-input" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Endpoint / URL de Conexión</label>
                         <input type="text" id="ai-endpoint-input" placeholder="https://api.anthropic.com/v1"
                                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-purple-500 outline-none">
                     </div>
@@ -2200,7 +2200,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 <p id="local-ai-status-text" class="text-[11px] text-slate-300 font-mono">Buscando IA local…</p>
                 <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2 items-end">
                     <div>
-                        <label for="local-ai-model-select" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Modelo local</label>
+                        <label for="local-ai-model-select" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Modelo local</label>
                         <select id="local-ai-model-select" onchange="changeLocalAiModel(this.value)"
                                 class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 font-mono text-[11px] focus:border-emerald-500 outline-none"></select>
                     </div>
@@ -2242,19 +2242,19 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
             <!-- Resumen numérico -->
             <div class="grid grid-cols-4 gap-2 text-center text-xs">
                 <div class="p-3 rounded-2xl bg-slate-950 border border-slate-800/80">
-                    <span class="text-[10px] text-slate-400 block uppercase font-bold">Llamadas API</span>
+                    <span class="text-[12px] text-slate-400 block uppercase font-bold">Llamadas API</span>
                     <span id="modal-costs-calls" class="text-base font-extrabold text-white font-mono">0</span>
                 </div>
                 <div class="p-3 rounded-2xl bg-slate-950 border border-slate-800/80">
-                    <span class="text-[10px] text-slate-400 block uppercase font-bold">Tokens Entrada</span>
+                    <span class="text-[12px] text-slate-400 block uppercase font-bold">Tokens Entrada</span>
                     <span id="modal-costs-input-tok" class="text-base font-extrabold text-indigo-400 font-mono">0</span>
                 </div>
                 <div class="p-3 rounded-2xl bg-slate-950 border border-slate-800/80">
-                    <span class="text-[10px] text-slate-400 block uppercase font-bold">Tokens Salida</span>
+                    <span class="text-[12px] text-slate-400 block uppercase font-bold">Tokens Salida</span>
                     <span id="modal-costs-output-tok" class="text-base font-extrabold text-purple-400 font-mono">0</span>
                 </div>
                 <div class="p-3 rounded-2xl bg-slate-950 border border-slate-800/80">
-                    <span class="text-[10px] text-slate-400 block uppercase font-bold">Inversión (USD)</span>
+                    <span class="text-[12px] text-slate-400 block uppercase font-bold">Inversión (USD)</span>
                     <span id="modal-costs-total-usd" class="text-base font-extrabold text-emerald-400 font-mono">$0.0000</span>
                 </div>
             </div>
@@ -2361,15 +2361,15 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <div class="space-y-3 text-xs">
                 <div>
-                    <label for="new-project-name" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Nombre del Proyecto *</label>
+                    <label for="new-project-name" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Nombre del Proyecto *</label>
                     <input type="text" id="new-project-name" placeholder="Ej: App móvil, Core Backend, Portal B2B"
                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs outline-none focus:border-indigo-500">
                 </div>
                 <div>
-                    <label for="new-project-path" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Ruta en Servidor Local (Opcional)</label>
+                    <label for="new-project-path" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Ruta en Servidor Local (Opcional)</label>
                     <input type="text" id="new-project-path" placeholder="Ej: D:\xampp\htdocs\mi-app"
                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs outline-none focus:border-indigo-500">
-                    <span class="text-[10px] text-slate-500 mt-0.5 block">Si se deja vacío, usará el directorio raíz de AgileForge.</span>
+                    <span class="text-[12px] text-slate-500 mt-0.5 block">Si se deja vacío, usará el directorio raíz de AgileForge.</span>
                 </div>
             </div>
 
@@ -2396,13 +2396,13 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <div class="space-y-3 text-xs">
                 <div>
-                    <label for="import-workspace-path" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Ruta Absoluta del Directorio Local *</label>
+                    <label for="import-workspace-path" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Ruta Absoluta del Directorio Local *</label>
                     <input type="text" id="import-workspace-path" placeholder="Ej: D:\xampp\htdocs\mi-proyecto"
                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs outline-none focus:border-purple-500">
-                    <span class="text-[10px] text-slate-500 mt-0.5 block">Debe ser un directorio existente dentro de localhost / htdocs.</span>
+                    <span class="text-[12px] text-slate-500 mt-0.5 block">Debe ser un directorio existente dentro de localhost / htdocs.</span>
                 </div>
                 <div>
-                    <label for="import-workspace-name" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Nombre del Proyecto (Opcional)</label>
+                    <label for="import-workspace-name" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Nombre del Proyecto (Opcional)</label>
                     <input type="text" id="import-workspace-name" placeholder="Se detectará automáticamente del nombre de la carpeta"
                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs outline-none focus:border-purple-500">
                 </div>
@@ -2485,14 +2485,14 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <form id="add-skill-form" onsubmit="handleCreateCustomSkill(event)" class="space-y-3 text-xs">
                 <div>
-                    <label for="new-skill-name" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Nombre de la Skill *</label>
+                    <label for="new-skill-name" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Nombre de la Skill *</label>
                     <input type="text" id="new-skill-name" required placeholder="Ej: GraphQL Federation Master"
                            class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500">
                 </div>
 
                 <div class="grid grid-cols-2 gap-2">
                     <div>
-                        <label for="new-skill-category" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Categoría</label>
+                        <label for="new-skill-category" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Categoría</label>
                         <select id="new-skill-category" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none">
                             <option value="design">🎨 Diseño & UI/UX</option>
                             <option value="product">💡 Estrategia</option>
@@ -2503,19 +2503,19 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         </select>
                     </div>
                     <div>
-                        <label for="new-skill-icon" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Icono Emoji</label>
+                        <label for="new-skill-icon" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Icono Emoji</label>
                         <input type="text" id="new-skill-icon" value="⚡" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-center outline-none">
                     </div>
                 </div>
 
                 <div>
-                    <label for="new-skill-desc" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Descripción del Objetivo</label>
+                    <label for="new-skill-desc" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Descripción del Objetivo</label>
                     <input type="text" id="new-skill-desc" required placeholder="Ej: Orquestación de microservicios GraphQL con subgrafos Apollo."
                            class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500">
                 </div>
 
                 <div>
-                    <label for="new-skill-prompt" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Snippet de Instrucciones / Prompt</label>
+                    <label for="new-skill-prompt" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Snippet de Instrucciones / Prompt</label>
                     <textarea id="new-skill-prompt" rows="3" placeholder="Instrucciones concretas que se inyectarán al agente al activar esta skill..."
                               class="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 text-xs font-mono outline-none"></textarea>
                 </div>
@@ -2536,7 +2536,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     <span id="detail-skill-icon" class="text-2xl">⚡</span>
                     <div>
                         <h3 id="detail-skill-name" class="font-bold text-base text-white">Nombre de Skill</h3>
-                        <span id="detail-skill-id" class="text-[10px] font-mono text-indigo-400">id-skill</span>
+                        <span id="detail-skill-id" class="text-[12px] font-mono text-indigo-400">id-skill</span>
                     </div>
                 </div>
                 <button onclick="closeSkillDetailModal()" class="text-slate-400 hover:text-white text-xl">✕</button>
@@ -2544,18 +2544,18 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <div class="space-y-3 text-xs">
                 <div>
-                    <span class="text-slate-400 uppercase font-bold text-[10px] block mb-1">Descripción:</span>
+                    <span class="text-slate-400 uppercase font-bold text-[12px] block mb-1">Descripción:</span>
                     <p id="detail-skill-desc" class="text-slate-200 leading-relaxed"></p>
                 </div>
 
                 <div>
-                    <span class="text-slate-400 uppercase font-bold text-[10px] block mb-1">Prompt Inyectado / Instrucción del Agente:</span>
+                    <span class="text-slate-400 uppercase font-bold text-[12px] block mb-1">Prompt Inyectado / Instrucción del Agente:</span>
                     <textarea aria-label="Instrucción inyectada de la skill" id="detail-skill-snippet" rows="4" readonly
                               class="w-full p-3 rounded-xl bg-slate-950 border border-slate-800 text-indigo-300 font-mono text-xs outline-none resize-none"></textarea>
                 </div>
 
                 <div>
-                    <span class="text-slate-400 uppercase font-bold text-[10px] block mb-1">Roles Recomendados:</span>
+                    <span class="text-slate-400 uppercase font-bold text-[12px] block mb-1">Roles Recomendados:</span>
                     <div id="detail-skill-roles" class="flex flex-wrap gap-1.5"></div>
                 </div>
             </div>
@@ -2594,7 +2594,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 <h4 class="text-xs font-bold text-purple-300 uppercase tracking-wider">Nuevo Nodo de Memoria</h4>
                 <div class="grid grid-cols-3 gap-2">
                     <div>
-                        <label for="new-memory-type" class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Tipo de Nodo</label>
+                        <label for="new-memory-type" class="block text-[12px] text-slate-400 font-bold uppercase mb-1">Tipo de Nodo</label>
                         <select id="new-memory-type" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 text-xs outline-none">
                             <option value="progress">📈 Avance / Entregable</option>
                             <option value="decision">⚖️ Decisión Clave</option>
@@ -2604,7 +2604,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         </select>
                     </div>
                     <div>
-                        <label for="new-memory-importance" class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Importancia (1-10)</label>
+                        <label for="new-memory-importance" class="block text-[12px] text-slate-400 font-bold uppercase mb-1">Importancia (1-10)</label>
                         <select id="new-memory-importance" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 text-xs outline-none font-mono">
                             <option value="10">10 (Crítico - Siempre en prompt)</option>
                             <option value="8">8 (Alta relevancia)</option>
@@ -2614,7 +2614,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         </select>
                     </div>
                     <div>
-                        <label for="new-memory-scope" class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Ámbito</label>
+                        <label for="new-memory-scope" class="block text-[12px] text-slate-400 font-bold uppercase mb-1">Ámbito</label>
                         <select id="new-memory-scope" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-100 text-xs outline-none">
                             <option value="role" selected>Solo este agente</option>
                             <option value="all">Todo el equipo (Global)</option>
@@ -2622,12 +2622,12 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                     </div>
                 </div>
                 <div>
-                    <label for="new-memory-title" class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Título del Concepto</label>
+                    <label for="new-memory-title" class="block text-[12px] text-slate-400 font-bold uppercase mb-1">Título del Concepto</label>
                     <input type="text" id="new-memory-title" placeholder="Ej: Regla de CORS y puertos en endpoints de pago"
                            class="w-full px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs outline-none focus:border-purple-500">
                 </div>
                 <div>
-                    <label for="new-memory-content" class="block text-[10px] text-slate-400 font-bold uppercase mb-1">Contenido / Síntesis de Conocimiento</label>
+                    <label for="new-memory-content" class="block text-[12px] text-slate-400 font-bold uppercase mb-1">Contenido / Síntesis de Conocimiento</label>
                     <textarea id="new-memory-content" rows="3" placeholder="Describe los datos, reglas o conclusiones aprendidas para que el agente no arranque desde cero..."
                               class="w-full p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 text-xs outline-none focus:border-purple-500"></textarea>
                 </div>
@@ -2674,20 +2674,20 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
             <form id="task-form" onsubmit="handleCreateTask(event)" class="space-y-3.5 text-xs overflow-y-auto flex-1 pr-1">
                 <div>
-                    <label for="task-title" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Título de la Misión / Historia *</label>
+                    <label for="task-title" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Título de la Misión / Historia *</label>
                     <input type="text" id="task-title" required placeholder="Ej: Formulario de registro con validación"
                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 focus:border-indigo-500 outline-none text-xs">
                 </div>
 
                 <div class="grid grid-cols-3 gap-2.5">
                     <div>
-                        <label for="task-role" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Agente Asignado *</label>
+                        <label for="task-role" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Agente Asignado *</label>
                         <select id="task-role" onchange="populateTaskSkillsSelector(this.value)" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 focus:border-indigo-500 outline-none">
                             <!-- Opciones cargadas dinámicamente -->
                         </select>
                     </div>
                     <div>
-                        <label for="task-points" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Story Points (Fib)</label>
+                        <label for="task-points" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Story Points (Fib)</label>
                         <select id="task-points" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 focus:border-indigo-500 outline-none font-mono">
                             <option value="1">1 pt (Trivial)</option>
                             <option value="2">2 pts (Menor)</option>
@@ -2698,7 +2698,7 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                         </select>
                     </div>
                     <div>
-                        <label for="task-priority" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Prioridad</label>
+                        <label for="task-priority" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Prioridad</label>
                         <select id="task-priority" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 focus:border-indigo-500 outline-none">
                             <option value="media">Media</option>
                             <option value="alta">Alta</option>
@@ -2710,26 +2710,26 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
 
                 <!-- Skills Específicas Asignadas a esta Historia -->
                 <div>
-                    <label class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Skills Requeridas para esta Misión</label>
+                    <label class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Skills Requeridas para esta Misión</label>
                     <div id="task-skills-selector" class="flex flex-wrap gap-1.5 p-2 bg-slate-950 border border-slate-800 rounded-xl min-h-[42px]">
                         <!-- Chips dinámicos seleccionables -->
                     </div>
                 </div>
 
                 <div>
-                    <label for="task-user-story" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Historia de Usuario (Formato Ágil)</label>
+                    <label for="task-user-story" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Historia de Usuario (Formato Ágil)</label>
                     <input type="text" id="task-user-story" placeholder="Como cliente quiero crear mi cuenta en un paso para empezar a usar el servicio"
                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 focus:border-indigo-500 outline-none text-xs">
                 </div>
 
                 <div>
-                    <label for="task-dod" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Definition of Done (DoD - Criterios de Aceptación)</label>
+                    <label for="task-dod" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Definition of Done (DoD - Criterios de Aceptación)</label>
                     <input type="text" id="task-dod" value="Lint 0 errores, tests automatizados en verde, sin romper arquitectura."
                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 focus:border-indigo-500 outline-none text-xs">
                 </div>
 
                 <div>
-                    <label for="task-desc" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Detalles Técnicos y Archivos</label>
+                    <label for="task-desc" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Detalles Técnicos y Archivos</label>
                     <textarea id="task-desc" rows="3" placeholder="Especificaciones de implementación, rutas de archivos a editar o precauciones..."
                               class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 focus:border-indigo-500 outline-none text-xs"></textarea>
                 </div>
@@ -2760,36 +2760,36 @@ $afVersion = is_array($afManifest) && preg_match('/^\d+\.\d+\.\d+$/', (string)($
                 <div id="detail-review-block" class="review-block hidden"></div>
                 <div class="grid grid-cols-3 gap-2.5">
                     <div>
-                        <label for="detail-task-role" class="block text-slate-400 uppercase font-bold text-[10px] mb-1" data-i18n="detail_agent">Agente</label>
+                        <label for="detail-task-role" class="block text-slate-400 uppercase font-bold text-[12px] mb-1" data-i18n="detail_agent">Agente</label>
                         <select id="detail-task-role" class="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500"></select>
                     </div>
                     <div>
-                        <label for="detail-task-priority" class="block text-slate-400 uppercase font-bold text-[10px] mb-1" data-i18n="detail_priority">Prioridad</label>
+                        <label for="detail-task-priority" class="block text-slate-400 uppercase font-bold text-[12px] mb-1" data-i18n="detail_priority">Prioridad</label>
                         <select id="detail-task-priority" class="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500">
                             <option value="critica">Crítica</option><option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option>
                         </select>
                     </div>
                     <div>
-                        <label for="detail-task-points" class="block text-slate-400 uppercase font-bold text-[10px] mb-1" data-i18n="detail_points">Puntos</label>
+                        <label for="detail-task-points" class="block text-slate-400 uppercase font-bold text-[12px] mb-1" data-i18n="detail_points">Puntos</label>
                         <select id="detail-task-points" class="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500 font-mono">
                             <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="8">8</option><option value="13">13</option>
                         </select>
                     </div>
                 </div>
                 <div>
-                    <label for="detail-task-story" class="block text-slate-400 uppercase font-bold text-[10px] mb-1" data-i18n="detail_story">Historia de usuario</label>
+                    <label for="detail-task-story" class="block text-slate-400 uppercase font-bold text-[12px] mb-1" data-i18n="detail_story">Historia de usuario</label>
                     <textarea id="detail-task-story" rows="2" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500"></textarea>
                 </div>
                 <div>
-                    <label for="detail-task-dod" class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Definition of Done</label>
+                    <label for="detail-task-dod" class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Definition of Done</label>
                     <textarea id="detail-task-dod" rows="2" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500"></textarea>
                 </div>
                 <div>
-                    <label for="detail-task-desc" class="block text-slate-400 uppercase font-bold text-[10px] mb-1" data-i18n="detail_desc">Detalles técnicos</label>
+                    <label for="detail-task-desc" class="block text-slate-400 uppercase font-bold text-[12px] mb-1" data-i18n="detail_desc">Detalles técnicos</label>
                     <textarea id="detail-task-desc" rows="3" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 outline-none focus:border-indigo-500"></textarea>
                 </div>
                 <div>
-                    <label class="block text-slate-400 uppercase font-bold text-[10px] mb-1">Skills</label>
+                    <label class="block text-slate-400 uppercase font-bold text-[12px] mb-1">Skills</label>
                     <div id="detail-task-skills" class="flex flex-wrap gap-1.5"></div>
                 </div>
             </div>

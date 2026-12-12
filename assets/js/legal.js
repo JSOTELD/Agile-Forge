@@ -64,12 +64,12 @@ export function renderLegalPillars(data) {
             <div class="glass-card rounded-2xl p-4 border border-slate-800 space-y-2.5 hover:border-amber-500/30 transition">
                 <div class="flex items-center justify-between">
                     <span class="font-bold text-white text-xs">${escapeHtml(p.pillar)}</span>
-                    <span class="text-[9px] font-mono px-2 py-0.5 rounded-full border ${statusColors[p.status] || statusColors.partial}">
+                    <span class="text-[12px] font-mono px-2 py-0.5 rounded-full border ${statusColors[p.status] || statusColors.partial}">
                         ${statusLabels[p.status] || 'Evaluado'}
                     </span>
                 </div>
                 <p class="text-[11px] text-slate-300 leading-snug">${escapeHtml(p.description || '')}</p>
-                <div class="pt-2 border-t border-slate-900 text-[10px] text-slate-400 font-mono">
+                <div class="pt-2 border-t border-slate-900 text-[12px] text-slate-400 font-mono">
                     Norma: <span class="text-amber-300/90">${escapeHtml(p.applicable_law || '')}</span>
                 </div>
             </div>

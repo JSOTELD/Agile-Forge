@@ -20,9 +20,11 @@
 ## Copia de seguridad y restauración
 ```bash
 cp api/Repository.php "$TMP/Repository.php.bak"
+sha256sum api/Repository.php > "$TMP/antes.sha"
+trap 'cp "$TMP/Repository.php.bak" api/Repository.php' EXIT
 # ... mutar, ejecutar pruebas ...
 cp "$TMP/Repository.php.bak" api/Repository.php
-git diff --stat   # debe coincidir con el estado anterior a la mutación
+sha256sum -c "$TMP/antes.sha"   # debe dar OK; git diff --stat no basta si la línea ya tenía cambios
 ```
 
 ## Priorización

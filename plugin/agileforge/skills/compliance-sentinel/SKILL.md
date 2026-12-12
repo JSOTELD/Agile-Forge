@@ -54,7 +54,7 @@ Pendiente de abogado: <lista>
 - Dar por buena una licencia por el nombre del repositorio sin leer el archivo LICENSE.
 
 ## Cómo verificar
-- Salida de búsqueda de secretos (`git grep -niE "(api[_-]?key|secret|token|passw(or)?d)[[:space:]]*[:=]"`) adjunta.
+- Salida de búsqueda de secretos (`git grep -niE "(api[_-]?key|secret|token|passw(or)?d)[[:space:]]*[:=]"`) adjunta, y revisión del historial con `git log -p -S <patrón>`.
 - Lista de licencias nuevas con identificador SPDX y archivo de origen.
 - Cada hallazgo legal con su cita o la marca "a verificar".
 

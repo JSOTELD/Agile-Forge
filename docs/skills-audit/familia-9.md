@@ -3,7 +3,7 @@
 Fecha: 2026-12-12. Rama: `feat/equipos-de-trabajo`. Sin commits.
 
 **Skills:** `csharp-dotnet`, `claude-dotnet`, `avalonia-ui`, `app-portable`.
-**Agentes:** `devops-release` (app-portable), `gameplay-programmer` (csharp-dotnet), `mcp-integrator` (claude-dotnet). Packs equivalentes en `packs/software/devops_release.md`, `packs/videojuegos/gameplay_programmer.md`, `packs/software/mcp_integrator.md`. **`avalonia-ui` no la usa ningún agente ni pack.**
+**Agentes:** `devops-release` (app-portable), `gameplay-programmer` (csharp-dotnet). Packs equivalentes en `packs/software/devops_release.md` y `packs/videojuegos/gameplay_programmer.md`. **`claude-dotnet` y `avalonia-ui` son huérfanas:** ningún agente ni pack las usa; se asignan por proyecto con `.agileforge/roles/`.
 
 Ninguna de las cuatro tiene equivalente en `~/.claude/skills`.
 
@@ -41,7 +41,7 @@ Ningún script de terceros se ejecutó ni se copió. Las cuatro skills integrada
 
 ## Defectos encontrados en agentes (no editados: fuera de alcance)
 1. `avalonia-ui` está huérfana: ningún agente ni pack la referencia. Propuesta: añadirla a un agente de escritorio (p. ej. `frontend` o un nuevo `desktop-developer`).
-2. `agents/devops-release.md` declara `model: gemini-4-hydrogen`, nombre que no corresponde a un modelo de Claude ni a un alias conocido; revisar.
+2. `agents/devops-release.md` declaraba `model: gemini-4-hydrogen`; ya corregido a `model: inherit`.
 3. `devops-release` usa `app-portable` (apps .NET en USB), que no encaja con su misión real (CI de GitHub Actions, paridad de bundles MCP, sincronía de versiones). Le falta una skill de CI/release.
 
 ### Skill propuesta (no creada): `ci-release-engineering`
@@ -57,7 +57,7 @@ Ningún script de terceros se ejecutó ni se copió. Las cuatro skills integrada
 
 ## Pruebas
 - `node --test tests/skills-quality.test.mjs`: las cuatro skills pasan «cumple los criterios de integración» y «skill-audit no la bloquea». Fallan solo «todas las skills del plugin están auditadas» (esperado hasta cerrar todas las familias) y «cada familia auditada tiene su informe», que ahora solo falla por `familia-2.md` (otra familia). Resultado: 77 pass, 2 fail ajenos.
-- No se tocaron agentes ni packs: `tests/repo.test.mjs` no aplica.
+- Se tocaron `agents/mcp-integrator.md` y `packs/software/mcp_integrator.md` (se retiró `claude-dotnet`).
 
 ## Riesgos y descartes
 - Los SDK `Anthropic` (C#) y MCP C# cambian rápido; `references/api-sdk.md` debe revisarse en cada versión mayor. Las notas de MCP 2.x de managedcode (protocolo 2026-07-28) no se pudieron verificar con Context7 y no se incluyeron.
@@ -67,4 +67,4 @@ Ningún script de terceros se ejecutó ni se copió. Las cuatro skills integrada
 
 ## Addenda del tribunal de jueces (2026-12-12)
 
-Correcciones al informe: `mcp-integrator` ya no carga `claude-dotnet` (se retiró del agente y del pack); los agentes pasaron de `gemini-4-hydrogen` a `model: inherit`; sí se tocaron agentes y packs. `claude-dotnet` y `avalonia-ui` no las carga ningún agente: se asignan por proyecto con `.agileforge/roles/`. Se aplicaron las correcciones del juez 4 (publicación USB con `-WhatIf` y unidad extraíble, Argon2id con paquete y parámetros, excepción Unity, paquete `Avalonia.HarfBuzz`). Veredictos completos en `jueces/`.
+Correcciones al informe: `mcp-integrator` ya no carga `claude-dotnet` (se retiró del agente y del pack); los agentes pasaron de `gemini-4-hydrogen` a `model: inherit`; sí se tocaron agentes y packs. `claude-dotnet` y `avalonia-ui` no las carga ningún agente: se asignan por proyecto con `.agileforge/roles/`. Ejemplo: `<proyecto>/.agileforge/roles/frontend_master.md` copia `packs/core/frontend_master.md` (mismo `id`) y añade `avalonia-ui` a su lista `skills:`; solo afecta a ese proyecto. Se aplicaron las correcciones del juez 4 (publicación USB con `-WhatIf` y unidad extraíble, Argon2id con paquete y parámetros, excepción Unity, paquete `Avalonia.HarfBuzz`). Veredictos completos en `jueces/`.

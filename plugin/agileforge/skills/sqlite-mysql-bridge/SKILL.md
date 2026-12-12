@@ -15,7 +15,7 @@ tags: ["AgileForge","engineering","sqlite","mysql","pdo"]
 Cuando el mismo código corre sobre SQLite (desarrollo, XAMPP) y MySQL/MariaDB (hosting), o al portar un esquema. Para planes e índices, combínala con `database-optimization`.
 
 ## Principio
-Las diferencias viven en una sola capa: el driver de almacenamiento (`StorageDriverInterface::getDriverName()` devuelve `sqlite`, `mysql` o `pgsql`). Hoy solo existe la implementación SQLite: la interfaz existe, el driver MySQL no; créalo antes de bifurcar. El resto del código no pregunta por el motor. Prefiere SQL común; bifurca solo donde la tabla de abajo lo exige.
+Las diferencias viven en una sola capa: el driver de almacenamiento (`StorageDriverInterface::getDriverName()` devuelve `sqlite`, `mysql` o `pgsql`). La interfaz `api/StorageDriverInterface.php` existe pero hoy no tiene implementación; el código usa `api/Database.php` (solo SQLite). Si se añade MySQL, las diferencias van en una implementación de esa interfaz; créala antes de bifurcar. El resto del código no pregunta por el motor. Prefiere SQL común; bifurca solo donde la tabla de abajo lo exige.
 
 ## Conexión PDO
 - `PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION` (por defecto desde PHP 8.0, decláralo igual).
@@ -72,7 +72,7 @@ Ejemplos por motor: [references/dialectos.md](references/dialectos.md).
 
 ## Reglas AgileForge
 - Nunca migres ni pruebes contra `data/agileforge.sqlite`; trabaja con copias y `AGILEFORGE_DB_PATH`.
-- Toda bifurcación por motor va en el driver, con prueba para cada rama.
+- Toda bifurcación por motor va en una implementación de `StorageDriverInterface` (hoy no existe ninguna), con prueba para cada rama.
 - Adjunta la tabla de verificación en `submit_for_review` e indica qué motor y versión probaste.
 
 ## Fuentes y licencias

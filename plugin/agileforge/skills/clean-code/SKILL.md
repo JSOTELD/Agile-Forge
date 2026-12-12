@@ -54,7 +54,7 @@ tags: ["AgileForge","engineering"]
 - Las pruebas existentes pasan **sin modificarlas**; si una prueba tuvo que cambiar, no fue una simplificación.
 - `php -l` / `tsc --noEmit` / linter del proyecto en verde.
 - `git diff --stat` muestra solo archivos esperados.
-- `grep -nE "var_dump|console\.log|catch *\(.*\) *\{ *\}"` sin hallazgos nuevos.
+- `git diff --name-only | xargs grep -nE "var_dump|console\.log|catch *\(.*\) *\{ *\}"` sin hallazgos nuevos.
 
 ## Reglas AgileForge
 1. Respeta las convenciones del proyecto (CLAUDE.md, código vecino) por encima de preferencias externas.

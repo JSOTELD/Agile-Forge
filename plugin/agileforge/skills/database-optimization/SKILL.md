@@ -66,7 +66,7 @@ Siempre contra una BD temporal: `AGILEFORGE_DB_PATH=<tmp>/af-test.sqlite`. Nunca
 |---|---|
 | Plan | `EXPLAIN QUERY PLAN` antes y después (`SCAN` pasa a `SEARCH`) |
 | Integridad | `PRAGMA integrity_check` = `ok`, `PRAGMA foreign_key_check` vacío |
-| Concurrencia | dos escrituras simultáneas sin `database is locked` |
+| Concurrencia | dos escrituras simultáneas sin `database is locked`: lanza dos `php -r` (o `node`) en paralelo contra la BD temporal de `AGILEFORGE_DB_PATH` con `&` y `wait` |
 | Regresión | `npm test` en verde |
 
 Guion y ejemplos: [references/explain-sqlite.md](references/explain-sqlite.md).

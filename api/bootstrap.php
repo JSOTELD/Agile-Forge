@@ -82,14 +82,18 @@ class Bootstrap
     public static function log(string $message): void
     {
         $dir = dirname(__DIR__) . '/data/logs';
-        if (!is_dir($dir)) {
-            @mkdir($dir, 0750, true);
+        // Si el registro propio falla se usa el error_log de PHP: un fallo de log nunca debe romper la petición
+        if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) {
+            error_log('AgileForge: no se pudo crear ' . $dir . ' — ' . $message);
+            return;
         }
         $file = $dir . '/agileforge.log';
-        if (is_file($file) && filesize($file) > 2_000_000) {
-            @rename($file, $dir . '/agileforge.old.log');
+        if (is_file($file) && filesize($file) > 2_000_000 && !rename($file, $dir . '/agileforge.old.log')) {
+            error_log('AgileForge: no se pudo rotar ' . $file);
         }
-        @file_put_contents($file, '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL, FILE_APPEND | LOCK_EX);
+        if (file_put_contents($file, '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL, FILE_APPEND | LOCK_EX) === false) {
+            error_log('AgileForge: ' . $message);
+        }
     }
 
     /** Valor de una variable del .env (o del entorno del sistema). */
@@ -135,11 +139,13 @@ class Bootstrap
 
         // Contiene claves de API y tokens: permisos 0600 también al reemplazarlo (en Windows chmod no hace nada)
         $tmp = $envFile . '.tmp';
-        if (self::writePrivateFile($tmp, implode("\n", $out) . "\n") === false || !@rename($tmp, $envFile)) {
-            @unlink($tmp);
+        if (self::writePrivateFile($tmp, implode("\n", $out) . "\n") === false || !rename($tmp, $envFile)) {
+            if (is_file($tmp)) {
+                unlink($tmp);
+            }
             throw new \RuntimeException('No se pudo escribir el archivo .env');
         }
-        @chmod($envFile, 0600);
+        self::restrictPermissions($envFile);
 
         if ($value === null) {
             unset($_ENV[$key]);
@@ -158,8 +164,18 @@ class Bootstrap
         } finally {
             umask($old);
         }
-        @chmod($file, 0600);
+        if ($n !== false) {
+            self::restrictPermissions($file);
+        }
         return $n;
+    }
+
+    /** chmod 0600; en Windows no aplica y no se considera error. */
+    private static function restrictPermissions(string $file): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows' && !chmod($file, 0600)) {
+            error_log('AgileForge: no se pudo aplicar 0600 a ' . basename($file));
+        }
     }
 
     public static function checkRateLimit(int $maxPerMinute = 180): void
@@ -179,17 +195,18 @@ class Bootstrap
 
         // Almacenar conteo en archivo de cache temporal
         $tempDir = sys_get_temp_dir() . '/agileforge_ratelimit';
-        if (!is_dir($tempDir)) {
-            @mkdir($tempDir, 0700, true);
+        if (!is_dir($tempDir) && !mkdir($tempDir, 0700, true) && !is_dir($tempDir)) {
+            error_log('AgileForge: sin carpeta de rate limit en ' . $tempDir . '; la petición sigue sin límite');
+            return;
         }
 
         $hashKey = md5($ip . '_' . self::getToken() . '_' . $minute);
         $file = $tempDir . '/' . $hashKey . '.json';
 
         $currentCount = 1;
-        $fp = @fopen($file, 'c+');
+        $fp = fopen($file, 'c+');
         if ($fp !== false) {
-            if (@flock($fp, LOCK_EX)) {
+            if (flock($fp, LOCK_EX)) {
                 $raw = stream_get_contents($fp);
                 $data = $raw !== false && $raw !== '' ? (json_decode($raw, true) ?: []) : [];
                 $currentCount = (int)($data['count'] ?? 0) + 1;
@@ -197,22 +214,25 @@ class Bootstrap
                 ftruncate($fp, 0);
                 fwrite($fp, (string)json_encode(['count' => $currentCount, 'time' => $now]));
                 fflush($fp);
-                @flock($fp, LOCK_UN);
+                flock($fp, LOCK_UN);
             }
-            @fclose($fp);
+            fclose($fp);
         } else {
             if (file_exists($file)) {
                 $data = json_decode((string)file_get_contents($file), true) ?: [];
                 $currentCount = (int)($data['count'] ?? 0) + 1;
             }
-            @file_put_contents($file, json_encode(['count' => $currentCount, 'time' => $now]), LOCK_EX);
+            if (file_put_contents($file, json_encode(['count' => $currentCount, 'time' => $now]), LOCK_EX) === false) {
+                error_log('AgileForge: no se pudo guardar el contador de rate limit');
+            }
         }
 
         // Limpiar archivos viejos (1 de cada 100 peticiones)
         if (rand(1, 100) === 1) {
             foreach (glob($tempDir . '/*.json') ?: [] as $oldFile) {
-                if (filemtime($oldFile) < ($now - 120)) {
-                    @unlink($oldFile);
+                // Otra petición pudo borrarlo entre glob() y unlink(): se comprueba antes
+                if (is_file($oldFile) && filemtime($oldFile) < ($now - 120)) {
+                    unlink($oldFile);
                 }
             }
         }
@@ -289,8 +309,9 @@ class Bootstrap
     private static function ensureTokens(string $envFile): void
     {
         // El bloqueo va en un archivo aparte: en Windows no se puede reemplazar (rename) un archivo abierto
-        $fh = @fopen(sys_get_temp_dir() . '/agileforge_env_' . md5($envFile) . '.lock', 'c');
+        $fh = fopen(sys_get_temp_dir() . '/agileforge_env_' . md5($envFile) . '.lock', 'c');
         if ($fh === false) {
+            error_log('AgileForge: no se pudo abrir el bloqueo de tokens del .env');
             return;
         }
         try {

@@ -182,7 +182,7 @@ class ProjectController
             $cmd = 'git -C ' . escapeshellarg($cleanPath) . ' log -n ' . $limit . ' --skip=' . $skip . ' --pretty=format:"%h|%s" 2>&1';
             $output = [];
             $exitCode = 0;
-            @exec($cmd, $output, $exitCode);
+            exec($cmd, $output, $exitCode);
 
             if ($exitCode === 0 && !empty($output)) {
                 $points = [2, 3, 5, 3, 2];

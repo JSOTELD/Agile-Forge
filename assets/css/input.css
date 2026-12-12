@@ -11,3 +11,21 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Objetivos táctiles de 44×44 px (WCAG 2.5.5) en pantallas táctiles; con ratón se conserva la densidad del escritorio */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  a[href],
+  summary,
+  select,
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    margin: 0;
+  }
+}

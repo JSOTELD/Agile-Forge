@@ -206,7 +206,7 @@ final class RoleRegistry
     /** @return array{0: array, 1: string} frontmatter y cuerpo */
     public static function parseFile(string $path): array
     {
-        $raw = @file_get_contents($path);
+        $raw = is_file($path) && is_readable($path) ? file_get_contents($path) : false;
         if ($raw === false) {
             throw new \RuntimeException('No se pudo leer el archivo.');
         }

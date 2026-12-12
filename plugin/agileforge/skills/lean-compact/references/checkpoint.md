@@ -22,7 +22,7 @@ Una línea.
 - Leídos y resumidos aquí: mcp-server/src/tools.ts (L120-180)
 
 ## Decisiones
-- DEC-12: motivo en una frase (detalle en el tablero)
+- ADR-026: motivo en una frase (detalle en el tablero)
 
 ## Riesgos / bloqueos
 - Ninguno | descripción breve

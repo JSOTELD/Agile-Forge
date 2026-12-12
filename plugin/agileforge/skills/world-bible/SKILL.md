@@ -58,7 +58,7 @@ Etiqueta cada hecho:
 | Texto nuevo contrastado con el registro | Lista de contradicciones (o "0 encontradas" con método) |
 
 ## Reglas AgileForge
-1. **Originalidad y derechos.** No recrees mundos, facciones, nombres ni mitologías propietarias de obras existentes. Las mitologías y la historia de dominio público se pueden usar con respeto cultural y documentando la fuente; los mundos de franquicias, no. No imites el estilo de autores vivos ni bases personajes en personas reales identificables sin autorización.
+1. **Originalidad y derechos.** No recrees mundos, facciones, nombres ni mitologías propietarias de obras existentes. Las mitologías y la historia de dominio público se pueden usar con respeto cultural y documentando la fuente; los mundos de franquicias, no. No imites el estilo de autores vivos ni bases personajes en personas reales identificables sin autorización; las figuras públicas solo en contexto factual y sin difamar.
 2. Evita estereotipos dañinos al crear culturas; si una cultura se inspira en una real, documenta la inspiración y pide revisión.
 3. La biblia vive en el repositorio o la memoria del proyecto; no dupliques canon en varias tareas.
 4. Antes de `submit_for_review`, adjunta la tabla de "Cómo verificar" y el registro de continuidad actualizado.

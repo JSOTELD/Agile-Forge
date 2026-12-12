@@ -40,7 +40,7 @@ Toda vista nueva o modificada, y especialmente tableros, tablas y formularios la
 - Layouts que dependen de un dispositivo concreto.
 
 ## Cómo verificar
-- Capturas a 320, 375, 768 y 1280px (DevTools o Playwright `page.setViewportSize`).
+- Capturas a 320, 360, 768 y 1280px (DevTools o Playwright `page.setViewportSize`).
 - Comprobación de desborde: `document.documentElement.scrollWidth <= window.innerWidth` en cada ancho.
 - Lista de objetivos táctiles revisados con su tamaño.
 - Zoom del navegador al 400% a 1280px: sin pérdida de contenido ni funciones.

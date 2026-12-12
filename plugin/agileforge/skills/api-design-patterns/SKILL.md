@@ -52,7 +52,7 @@ Responde con `Content-Type: application/problem+json` y estos miembros:
 - Modo compacto por defecto; el detalle pesado se pide por id.
 
 ## Idempotencia y concurrencia
-- POST con efectos (crear tarea, cobrar, enviar) acepta `Idempotency-Key`. Guárdala con restricción `UNIQUE` y hash del cuerpo **dentro** de la misma transacción `BEGIN IMMEDIATE`: misma clave + mismo cuerpo devuelve la respuesta guardada; misma clave + cuerpo distinto, 422.
+- POST con efectos (crear tarea, cobrar, enviar) acepta `Idempotency-Key`. Guárdala con restricción `UNIQUE` por proyecto/token (la clave se aísla por proyecto: nunca global) y hash del cuerpo **dentro** de la misma transacción `BEGIN IMMEDIATE`: misma clave + mismo cuerpo devuelve la respuesta guardada; misma clave + cuerpo distinto, 422.
 - Actualizaciones concurrentes: `ETag` (versión o hash) en GET, `If-Match` en PATCH; si no coincide, 412.
 - Límite de tasa en rutas caras o de autenticación: 429 + `Retry-After` en segundos.
 

@@ -42,7 +42,7 @@ export function populateTaskSkillsSelector(roleId) {
 
     box.innerHTML = all.map(s => `
         <button type="button" data-skill="${escapeHtml(s)}"
-            class="task-skill-chip text-[10px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}">
+            class="task-skill-chip text-[12px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}">
             ⚡ ${escapeHtml(s)}
         </button>`).join('') || '<span class="text-[11px] text-slate-500">Este agente no tiene skills asignadas.</span>';
 
@@ -50,7 +50,7 @@ export function populateTaskSkillsSelector(roleId) {
         btn.addEventListener('click', () => {
             const s = btn.dataset.skill;
             if (selectedTaskSkills.has(s)) selectedTaskSkills.delete(s); else selectedTaskSkills.add(s);
-            btn.className = `task-skill-chip text-[10px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}`;
+            btn.className = `task-skill-chip text-[12px] font-mono px-2 py-0.5 rounded-md border transition ${selectedTaskSkills.has(s) ? 'bg-indigo-600/30 border-indigo-500 text-indigo-200' : 'bg-slate-900 border-slate-800 text-slate-400'}`;
         });
     });
 }
@@ -168,7 +168,7 @@ export function openTaskDetail(taskId) {
     const desc = document.getElementById('detail-task-desc');
     if (desc) desc.value = t.description || '';
     const skills = document.getElementById('detail-task-skills');
-    if (skills) skills.innerHTML = (t.skills || []).map(s => `<span class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">⚡ ${escapeHtml(s)}</span>`).join('') || '<span class="text-[11px] text-slate-500">Sin skills</span>';
+    if (skills) skills.innerHTML = (t.skills || []).map(s => `<span class="text-[12px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">⚡ ${escapeHtml(s)}</span>`).join('') || '<span class="text-[11px] text-slate-500">Sin skills</span>';
     renderReviewBlock(t);
     show('task-detail-modal');
 }
@@ -591,7 +591,7 @@ export function renderApiKeys() {
         <div class="p-2.5 rounded-xl bg-slate-900/70 border ${p.api_key_configured ? 'border-emerald-500/30' : 'border-slate-800'} space-y-1.5">
             <div class="flex items-center justify-between gap-2">
                 <span class="font-bold text-white text-[11px]">${escapeHtml(p.icon || '')} ${escapeHtml(p.name)}</span>
-                <span class="text-[10px] font-mono ${p.api_key_configured ? 'text-emerald-300' : 'text-slate-500'}">${p.api_key_configured ? '✓ ' + escapeHtml(p.key_hint || (en ? 'configured' : 'configurada')) : (en ? 'no key' : 'sin clave')}</span>
+                <span class="text-[12px] font-mono ${p.api_key_configured ? 'text-emerald-300' : 'text-slate-500'}">${p.api_key_configured ? '✓ ' + escapeHtml(p.key_hint || (en ? 'configured' : 'configurada')) : (en ? 'no key' : 'sin clave')}</span>
             </div>
             <div class="flex gap-1.5">
                 <input type="password" id="api-key-input-${escapeHtml(p.id)}" autocomplete="off" spellcheck="false"
@@ -606,10 +606,10 @@ export function renderApiKeys() {
                 <div class="flex gap-1.5 items-center">
                     <input type="text" id="anthropic-workspace-input" value="${escapeHtml(p.workspace_id || '')}" autocomplete="off" spellcheck="false"
                         placeholder="${en ? 'Workspace ID (only if your key is not tied to a workspace): wrkspc_…' : 'ID de workspace (solo si tu clave no está asociada a uno): wrkspc_…'}"
-                        class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[10px] outline-none focus:border-purple-500">
-                    <button type="button" onclick="saveAnthropicWorkspace()" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold">${en ? 'Save' : 'Guardar'}</button>
+                        class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 font-mono text-[12px] outline-none focus:border-purple-500">
+                    <button type="button" onclick="saveAnthropicWorkspace()" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[12px] font-bold">${en ? 'Save' : 'Guardar'}</button>
                 </div>` : ''}
-            <p id="api-key-status-${escapeHtml(p.id)}" class="text-[10px] text-slate-400 min-h-[0.75rem]" aria-live="polite"></p>
+            <p id="api-key-status-${escapeHtml(p.id)}" class="text-[12px] text-slate-400 min-h-[0.75rem]" aria-live="polite"></p>
         </div>`).join('');
 }
 
@@ -676,7 +676,7 @@ export async function testApiProvider(providerId) {
         status.textContent = data.success
             ? `✅ ${data.result.model} respondió en ${data.result.seconds}s: "${data.result.text}"`
             : `⚠️ ${data.error || 'No respondió'}`;
-        status.className = `text-[10px] min-h-[0.75rem] ${data.success ? 'text-emerald-300' : 'text-amber-300'}`;
+        status.className = `text-[12px] min-h-[0.75rem] ${data.success ? 'text-emerald-300' : 'text-amber-300'}`;
     }
 }
 

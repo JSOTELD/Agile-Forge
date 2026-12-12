@@ -52,7 +52,7 @@ El Director nunca marca historias `completada`: solo una revisión aprobada por 
 - Si sustituye otra, la nueva dice "Sustituye a <ID>"; deprecar la antigua requiere edición humana (la API de decisiones solo admite GET y POST).
 
 ## Reglas AgileForge
-1. Decisiones en `.agileforge/vault/bitacora/decisiones/`; nunca borres una, se deprecan.
+1. Decisiones en `.agileforge/vault/bitacora/decisiones/`; nunca borres una, se deprecan (lo hace un humano en el panel; el MCP no puede editarlas).
 2. Si la decisión es tu entregable, adjunta su ID con `submit_for_review`; si tu agente no tiene esa herramienta, déjalo con `add_comment`.
 3. ADR-003 (modelo y esfuerzo por rol) y ADR-004 (gobernanza) no se cambian sin decisión nueva aceptada por un humano.
 
@@ -60,4 +60,5 @@ El Director nunca marca historias `completada`: solo una revisión aprobada por 
 - Adaptado de `wshobson/agents` (MIT), architecture-decision-records: cuándo escribir un ADR y ciclo de vida.
 - Formato de Michael Nygard (contexto, decisión, consecuencias); inspiración en `joelparkerhenderson/architecture-decision-record` (licencia sin declarar en GitHub: solo ideas, sin texto).
 - Adaptado de `addyosmani/agent-skills` (MIT): documentar el porqué y las alternativas.
+- Puertas de uno y dos sentidos: Jeff Bezos, carta a accionistas de Amazon (2015); solo la idea.
 - Texto redactado de nuevo en español.

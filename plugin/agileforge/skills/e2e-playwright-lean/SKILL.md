@@ -20,7 +20,7 @@ Para proteger flujos de valor: entrar, crear/mover/revisar una historia, aprobar
    - `use.baseURL: 'http://127.0.0.1:8099'` con `webServer` propio (`reuseExistingServer: false`, `env.AGILEFORGE_DB_PATH` temporal), `trace: CI ? 'on-first-retry' : 'retain-on-failure'`, `screenshot: 'only-on-failure'`.
    - `retries: process.env.CI ? 1 : 0`; `failOnFlakyTests: !!process.env.CI` para que un reintento que pasa no oculte inestabilidad.
    - Proyectos: escritorio 1280px (`devices['Desktop Chrome']`) y móvil 360px (`viewport: { width: 360, height: 800 }` o `devices['Pixel 7']`).
-   - `webServer` con `reuseExistingServer: !process.env.CI` si la prueba debe arrancar el servidor.
+   - `webServer` propio en un puerto distinto de 8080, con `reuseExistingServer: false` y `env.AGILEFORGE_DB_PATH` temporal; nunca reutilices el servidor de `npm start`.
 3. **Datos**: BD SQLite desechable vía `AGILEFORGE_DB_PATH` y semilla conocida; nunca datos reales.
 4. **Selectores**: `getByRole` con `name`, `getByLabel`, `getByText`; `getByTestId` solo sin alternativa semántica. Sin XPath ni clases CSS.
 5. **Esperas**: aserciones web-first con auto-espera (`await expect(locator).toBeVisible()`, `toHaveText`, `toHaveURL`); prohibido `page.waitForTimeout`.
@@ -53,7 +53,7 @@ Al chat solo la última línea (`N passed`) o la cola del fallo. Para investigar
 | Suite verde | `npx --no-install playwright test --reporter=line` → `N passed` |
 | Estabilidad | `--repeat-each=3` sin fallos en pruebas nuevas |
 | Viewports | proyectos 360px y 1280px ejecutados |
-| Fallo | trace (`on-first-retry`) adjunto o ruta |
+| Fallo | trace (`retain-on-failure` en local, `on-first-retry` en CI) adjunto o ruta |
 
 ## Reglas AgileForge
 1. Adjunta en `submit_for_review` el comando, el resumen `N passed`, los viewports y, si hubo fallo, la ruta del trace.

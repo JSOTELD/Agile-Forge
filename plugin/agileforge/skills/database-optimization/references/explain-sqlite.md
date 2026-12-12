@@ -8,7 +8,7 @@ Referencia de apoyo para `database-optimization`. Úsalo siempre con una BD temp
 <?php
 // php explain.php  (con AGILEFORGE_DB_PATH apuntando a una copia temporal)
 $path = getenv('AGILEFORGE_DB_PATH') ?: ':memory:';
-if (str_ends_with(str_replace('\\', '/', $path), 'data/agileforge.sqlite')) {
+if (str_ends_with(strtolower(str_replace('\\', '/', $path)), 'data/agileforge.sqlite')) { // strtolower: Windows no distingue mayúsculas
     fwrite(STDERR, "Usa una copia temporal, no la BD real.\n");
     exit(1);
 }

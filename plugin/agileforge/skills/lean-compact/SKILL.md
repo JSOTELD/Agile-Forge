@@ -64,7 +64,7 @@ Encabézalo con fecha y hora y avisa de que el estado pudo cambiar: quien recibe
 - El traspaso y el checkpoint contienen los seis elementos; el checkpoint mide < 500 tokens (≈ 350 palabras, `wc -w .claude/checkpoint.md`).
 
 ## Reglas AgileForge
-1. `.claude/checkpoint.md` es estado local de sesión: no lo subas al repositorio salvo que el proyecto lo pida.
+1. `.claude/checkpoint.md` es estado local de sesión: no lo subas al repositorio salvo que el proyecto lo pida. Comprueba con `git check-ignore .claude/checkpoint.md`; si no está ignorado, propón añadirlo a `.gitignore`.
 2. El tablero manda: si checkpoint y tablero discrepan, gana el tablero (`get_task`).
 3. Usa el informe compacto como cuerpo de `submit_for_review`.
 

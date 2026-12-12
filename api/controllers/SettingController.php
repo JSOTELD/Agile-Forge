@@ -521,7 +521,7 @@ HTML;
                 $filename = $info['filename'] . '-' . date('Ymd-His') . '.' . $info['extension'];
                 $destPath = rtrim($ws, '\\/') . DIRECTORY_SEPARATOR . $filename;
             }
-            if (@file_put_contents($destPath, $generated) === false) {
+            if (file_put_contents($destPath, $generated) === false) {
                 Bootstrap::fail("No se pudo guardar {$filename} en {$ws}", 500, ['content' => $generated]);
             }
             $saved = true;
@@ -644,7 +644,7 @@ HTML;
             $recipePath = $ws . DIRECTORY_SEPARATOR . '.agileforge' . DIRECTORY_SEPARATOR . 'grafos.md';
             if (is_file($recipePath) && is_readable($recipePath)) {
                 $recipeExists = true;
-                $head = (string)@file_get_contents($recipePath, false, null, 0, 4096);
+                $head = (string)file_get_contents($recipePath, false, null, 0, 4096);
                 if (preg_match('/^estado:\s*([a-zA-Z0-9_-]+)/m', $head, $m)) {
                     $recipeStatus = strtolower($m[1]);
                 }
@@ -673,7 +673,7 @@ HTML;
             $graphJsonPath = $ws . DIRECTORY_SEPARATOR . 'graphify-out' . DIRECTORY_SEPARATOR . 'graph.json';
             $graphJsonExists = is_file($graphJsonPath);
             if ($graphJsonExists) {
-                $mtime = @filemtime($graphJsonPath);
+                $mtime = filemtime($graphJsonPath);
                 if ($mtime !== false) {
                     $graphUpdatedAt = gmdate('Y-m-d\TH:i:s\Z', $mtime);
                 }
@@ -681,7 +681,7 @@ HTML;
 
             if (is_file($reportPath) && is_readable($reportPath)) {
                 $reportExists = true;
-                $head = (string)@file_get_contents($reportPath, false, null, 0, 4096);
+                $head = (string)file_get_contents($reportPath, false, null, 0, 4096);
                 if (preg_match('/\(\s*(\d{4}-\d{2}-\d{2})\s*\)/', $head, $m)) {
                     $reportDate = $m[1];
                 }
@@ -695,7 +695,7 @@ HTML;
                     $builtCommit = strtolower($m[1]);
                 }
                 if ($graphUpdatedAt === null) {
-                    $rMtime = @filemtime($reportPath);
+                    $rMtime = filemtime($reportPath);
                     if ($rMtime !== false) {
                         $graphUpdatedAt = gmdate('Y-m-d\TH:i:s\Z', $rMtime);
                     }
@@ -705,7 +705,7 @@ HTML;
             if (is_dir($ws . DIRECTORY_SEPARATOR . '.git') && function_exists('exec')) {
                 $out = [];
                 $code = 0;
-                @exec('git -C ' . escapeshellarg($ws) . ' rev-parse --short HEAD 2>&1', $out, $code);
+                exec('git -C ' . escapeshellarg($ws) . ' rev-parse --short HEAD 2>&1', $out, $code);
                 if ($code === 0 && !empty($out[0]) && preg_match('/^[0-9a-f]{6,40}$/i', trim($out[0]))) {
                     $headCommit = strtolower(trim($out[0]));
                 }
@@ -718,7 +718,7 @@ HTML;
                         $stale = true;
                         $cntOut = [];
                         $cntCode = 0;
-                        @exec('git -C ' . escapeshellarg($ws) . ' rev-list --count ' . escapeshellarg($builtCommit) . '..HEAD 2>&1', $cntOut, $cntCode);
+                        exec('git -C ' . escapeshellarg($ws) . ' rev-list --count ' . escapeshellarg($builtCommit) . '..HEAD 2>&1', $cntOut, $cntCode);
                         if ($cntCode === 0 && isset($cntOut[0]) && is_numeric(trim($cntOut[0]))) {
                             $commitsBehind = (int)trim($cntOut[0]);
                         }
@@ -747,7 +747,7 @@ HTML;
                 $indexExists = is_file($vaultDir . DIRECTORY_SEPARATOR . 'bitacora' . DIRECTORY_SEPARATOR . '_indice.md');
                 $manifestPath = $vaultDir . DIRECTORY_SEPARATOR . '.agileforge-bitacora.json';
                 if (is_file($manifestPath) && is_readable($manifestPath) && filesize($manifestPath) <= 5 * 1024 * 1024) {
-                    $manifest = json_decode((string)@file_get_contents($manifestPath), true);
+                    $manifest = json_decode((string)file_get_contents($manifestPath), true);
                     if (is_array($manifest)) {
                         $vaultProject = is_string($manifest['project'] ?? null) ? $manifest['project'] : null;
                         $vaultGeneratedAt = is_string($manifest['generated_at'] ?? null) ? $manifest['generated_at'] : null;
@@ -890,17 +890,17 @@ HTML;
                     . ' --vault ' . escapeshellarg($vaultPath)
                     . ' --project ' . escapeshellarg($projectId)
                     . ' --root ' . escapeshellarg($ws);
-                $proc = @proc_open($cmd, [0 => ['file', $nullDev, 'r'], 1 => ['file', $nullDev, 'w'], 2 => ['file', $nullDev, 'w']], $pipes, $appRoot, $childEnv);
+                $proc = proc_open($cmd, [0 => ['file', $nullDev, 'r'], 1 => ['file', $nullDev, 'w'], 2 => ['file', $nullDev, 'w']], $pipes, $appRoot, $childEnv);
             } else {
                 $cmd = escapeshellarg($nodeBin) . ' ' . escapeshellarg($script)
                     . ' --vault ' . escapeshellarg($vaultPath)
                     . ' --project ' . escapeshellarg($projectId)
                     . ' --root ' . escapeshellarg($ws)
                     . ' >/dev/null 2>&1 &';
-                $proc = @proc_open($cmd, [0 => ['file', $nullDev, 'r'], 1 => ['file', $nullDev, 'w'], 2 => ['file', $nullDev, 'w']], $pipes, $appRoot, $childEnv);
+                $proc = proc_open($cmd, [0 => ['file', $nullDev, 'r'], 1 => ['file', $nullDev, 'w'], 2 => ['file', $nullDev, 'w']], $pipes, $appRoot, $childEnv);
             }
             if (is_resource($proc)) {
-                @proc_close($proc);
+                proc_close($proc);
             }
             Bootstrap::jsonResponse([
                 'success'    => true,
@@ -913,15 +913,15 @@ HTML;
 
         $cmdArr = [$nodeBin, $script, '--vault', $vaultPath, '--project', $projectId, '--root', $ws];
         $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $proc = @proc_open($cmdArr, $descriptors, $pipes, $appRoot, $childEnv);
+        $proc = proc_open($cmdArr, $descriptors, $pipes, $appRoot, $childEnv);
         if (!is_resource($proc)) {
             Bootstrap::fail('No se pudo iniciar node para ejecutar bitacora.mjs.', 500);
         }
-        @fclose($pipes[0]);
+        fclose($pipes[0]);
         $stdout = (string)stream_get_contents($pipes[1]);
         $stderr = (string)stream_get_contents($pipes[2]);
-        @fclose($pipes[1]);
-        @fclose($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
         $exitCode = proc_close($proc);
 
         $scrub = static function (string $s) use ($tokenForScript, $apiToken, $viewToken): string {

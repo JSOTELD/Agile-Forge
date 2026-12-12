@@ -123,14 +123,14 @@ export function renderKanban() {
         const card = document.createElement('div');
         card.className = `kanban-card p-3.5 rounded-2xl bg-slate-950/90 border ${isLegal ? 'border-amber-500/30' : (isLocked ? 'border-indigo-500/40' : (isQaApproved ? 'border-emerald-500/40' : 'border-slate-800'))} hover:border-slate-600 transition shadow-sm space-y-2.5`;
         card.innerHTML = `
-            <div class="flex items-center justify-between gap-1 text-[10px]">
+            <div class="flex items-center justify-between gap-1 text-[12px]">
                 <div class="flex items-center gap-1.5 font-mono">
                     <span class="font-bold text-indigo-400">${escapeHtml(t.id)}</span>
                     <span class="px-1.5 py-0.2 rounded bg-slate-900 border border-slate-800 font-bold text-slate-300">${pts} pts</span>
                 </div>
                 <div class="flex items-center gap-1">
                     ${isLocked ? `
-                        <span class="px-1.5 py-0.2 rounded font-mono text-[9px] bg-indigo-950/80 text-indigo-300 border border-indigo-500/40 flex items-center gap-0.5" title="${escapeHtml(tr('lock_by', 'Tomada por'))} ${escapeHtml(t.locked_by)}">
+                        <span class="px-1.5 py-0.2 rounded font-mono text-[12px] bg-indigo-950/80 text-indigo-300 border border-indigo-500/40 flex items-center gap-0.5" title="${escapeHtml(tr('lock_by', 'Tomada por'))} ${escapeHtml(t.locked_by)}">
                             <span aria-hidden="true">🔒</span> ${escapeHtml(roleLabel(t.locked_by))}
                         </span>
                     ` : ''}
@@ -168,7 +168,7 @@ export function renderKanban() {
                     ${avatarFor(role || t.assigned_to, 24)} <span>${escapeHtml(roleShort)}</span>
                 </span>
                 ${showModelChip ? `
-                <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-purple-950/60 border border-purple-500/20 text-purple-300" title="${escapeHtml(tr('model_chip_tip', 'Esta historia usa un modelo distinto del motor global'))}">
+                <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-purple-950/60 border border-purple-500/20 text-purple-300" title="${escapeHtml(tr('model_chip_tip', 'Esta historia usa un modelo distinto del motor global'))}">
                     <span aria-hidden="true">🤖</span> ${escapeHtml(aiModel)}
                 </span>` : ''}
             </div>
@@ -177,7 +177,7 @@ export function renderKanban() {
             ${taskSkills.length > 0 ? `
                 <div class="flex flex-wrap gap-1 pt-0.5">
                     ${taskSkills.slice(0, 3).map(s => `
-                        <span class="text-[9px] font-mono px-1.5 py-0.2 rounded bg-slate-900 text-slate-400 border border-slate-800 cursor-pointer hover:border-indigo-500/40" onclick="openSkillDetail(${jsArg(s)})" title="Ver ficha técnica de ${escapeHtml(s)}">
+                        <span class="text-[12px] font-mono px-1.5 py-0.2 rounded bg-slate-900 text-slate-400 border border-slate-800 cursor-pointer hover:border-indigo-500/40" onclick="openSkillDetail(${jsArg(s)})" title="Ver ficha técnica de ${escapeHtml(s)}">
                             ⚡ ${escapeHtml(s)}
                         </span>
                     `).join('')}
@@ -196,10 +196,10 @@ export function renderKanban() {
                 </div>
 
                 <div class="flex items-center gap-1">
-                    <button data-action="show-task-prompt" data-task-id="${escapeHtml(t.id)}" title="Ver Prompt de la Misión" class="px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 font-bold text-[10px] border border-indigo-500/30 transition flex items-center gap-1">
+                    <button data-action="show-task-prompt" data-task-id="${escapeHtml(t.id)}" title="Ver Prompt de la Misión" class="px-2 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 font-bold text-[12px] border border-indigo-500/30 transition flex items-center gap-1">
                         <span>📋</span> Prompt
                     </button>
-                    <button data-action="request-task-review" data-task-id="${escapeHtml(t.id)}" title="Auditar DoD" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-[10px] border border-slate-800 transition">
+                    <button data-action="request-task-review" data-task-id="${escapeHtml(t.id)}" title="Auditar DoD" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 text-[12px] border border-slate-800 transition">
                         <span>✓</span> DoD
                     </button>
                 </div>
@@ -264,7 +264,7 @@ export function renderActivityFeed() {
 
     container.innerHTML = events.map(e => {
         const icon = eventIcons[e.event_type] || '⚡';
-        const clientBadge = e.client ? `<span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[9px] font-mono text-indigo-300">${escapeHtml(e.client)}</span>` : '';
+        const clientBadge = e.client ? `<span class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-[12px] font-mono text-indigo-300">${escapeHtml(e.client)}</span>` : '';
         // Quién: el rol con su nombre corto; sin rol, quien actuó fue una persona desde el panel o un cliente externo
         const who = e.role_key
             ? `${avatarFor(e.role_key, 24)} <span class="font-bold text-slate-200" title="${escapeHtml(e.role_key)}">${escapeHtml(roleLabel(e.role_key))}</span>`
@@ -294,7 +294,7 @@ export function renderActivityFeed() {
                     ${taskTitle}
                     ${clientBadge}
                 </div>
-                <span class="text-[10px] font-mono text-slate-500 whitespace-nowrap ml-2">${time}</span>
+                <span class="text-[12px] font-mono text-slate-500 whitespace-nowrap ml-2">${time}</span>
             </div>
         `;
     }).join('');

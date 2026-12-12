@@ -70,7 +70,7 @@ Entrega notas como tabla `ubicación | problema | por qué importa | propuesta`,
 | 0 casos de "como ya sabes" | Búsqueda en el borrador |
 
 ## Reglas AgileForge
-1. **Originalidad y derechos.** No recrees tramas, personajes, mundos ni diálogos de obras existentes, ni imites el estilo reconocible de un autor vivo, aunque no copies su texto. No uses personas reales identificables sin autorización escrita (escala a `legal_counsel`). Las técnicas (actos, beats, arco, subtexto) son conocimiento común; las obras, no.
+1. **Originalidad y derechos.** No recrees tramas, personajes, mundos ni diálogos de obras existentes, ni imites el estilo reconocible de un autor vivo, aunque no copies su texto. No uses personas reales identificables como personajes sin autorización escrita (escala a `legal_counsel`); las figuras públicas solo en contexto factual y sin difamar. Las técnicas (actos, beats, arco, subtexto) son conocimiento común; las obras, no.
 2. No cites pasajes de libros de guion: parafrasea la técnica.
 3. Documenta logline, hoja de beats y tabla de escenas como artefactos de la tarea.
 4. Antes de `submit_for_review`, adjunta la tabla de "Cómo verificar" con evidencia; un criterio sin evidencia es NO EVALUADO, no aprobado.

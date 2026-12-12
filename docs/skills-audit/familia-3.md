@@ -42,7 +42,7 @@ Todas quedan entre 78 y 91 líneas; el detalle va en `references/` (errores-y-pa
 
 ## Hallazgos fuera del alcance (no corregidos, se informan)
 
-- `api/bootstrap.php` envía `X-XSS-Protection: 1; mode=block`; OWASP recomienda `0` u omitirla.
+- `api/bootstrap.php` enviaba `X-XSS-Protection: 1; mode=block`; corregido a `0`, como recomienda OWASP.
 - `api/controllers/MeetingController.php` usa `@set_time_limit(...)`, en contra de la regla de no silenciar con `@`.
 - Controladores de decisiones, reuniones y memoria paginan solo con `LIMIT` acotado (seguro por el `(int)`), sin cursor.
 - El agente `mcp-integrator` lista la skill `claude-dotnet`, pero el servidor MCP del proyecto es TypeScript.

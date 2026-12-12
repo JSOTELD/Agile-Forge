@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace AgileForge\Services;
 
+use AgileForge\Bootstrap;
 use AgileForge\Repository;
 use RuntimeException;
 
@@ -122,7 +123,7 @@ class LocalAiService
     public function desktopActive(): bool
     {
         $f = $this->runDir() . '\\desktop.lease';
-        return is_file($f) && (time() - (int)@filemtime($f)) < 60;
+        return is_file($f) && (time() - (int)filemtime($f)) < 60;
     }
 
     private function leaseFile(): string
@@ -137,16 +138,19 @@ class LocalAiService
 
     private function takeLease(): void
     {
-        if (!is_dir($this->runDir())) {
-            @mkdir($this->runDir(), 0777, true);
+        if (!is_dir($this->runDir()) && !mkdir($this->runDir(), 0777, true) && !is_dir($this->runDir())) {
+            Bootstrap::log('Colibri: no se pudo crear ' . $this->runDir());
+            return;
         }
-        @file_put_contents($this->leaseFile(), date('c') . " AgileForge usa Colibri (IA local activada)\n");
+        if (file_put_contents($this->leaseFile(), date('c') . " AgileForge usa Colibri (IA local activada)\n") === false) {
+            Bootstrap::log('Colibri: no se pudo escribir la concesión ' . $this->leaseFile());
+        }
     }
 
     private function releaseLease(): void
     {
-        if ($this->hasLease()) {
-            @unlink($this->leaseFile());
+        if ($this->hasLease() && is_file($this->leaseFile()) && !unlink($this->leaseFile())) {
+            Bootstrap::log('Colibri: no se pudo liberar la concesión ' . $this->leaseFile());
         }
     }
 
@@ -163,7 +167,7 @@ class LocalAiService
         ];
         $nul = ['file', 'NUL', 'r'];
         $out = ['file', 'NUL', 'w'];
-        $proc = @proc_open($cmd, [0 => $nul, 1 => $out, 2 => $out], $pipes, self::colibriHome(), null,
+        $proc = proc_open($cmd, [0 => $nul, 1 => $out, 2 => $out], $pipes, self::colibriHome(), null,
             ['bypass_shell' => true, 'create_process_group' => true]);
         return is_resource($proc);
     }
@@ -495,7 +499,9 @@ class LocalAiService
             throw new RuntimeException('No hay un modelo local elegido.');
         }
 
-        @set_time_limit(600);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(600);
+        }
 
         $runtime = (string)($state['runtime'] ?? 'ollama');
         if ($runtime === 'colibri') {

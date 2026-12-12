@@ -29,11 +29,11 @@ Al empezar cualquier tarea, antes de leer archivos, consultar el tablero o lanza
    - `npm test > "$LOG" 2>&1; echo "exit=$?"; tail -n 20 "$LOG"`
    - `grep -nE "FAIL|Error|not ok" "$LOG" | head -n 20`
    Usa `--stat`, `grep -c`, `head` y reporteros compactos (`--test-reporter=dot`). Nunca `ls -R` ni listados de `vendor/` o `node_modules/`.
-5. **Modelo y esfuerzo por tarea (ADR-003, orientativo):** los agentes del plugin declaran `model: inherit`; esta tabla solo guía cuando el orquestador elige modelo.
+5. **Modelo y esfuerzo por tarea (ADR-003, orientativo):** manda el frontmatter del agente (`model`/`effort`; hoy todos `model: inherit`); esta tabla solo guía cuando el orquestador elige modelo.
    - director y chief-architect: opus/high;
    - qa-security: sonnet/high;
    - backend y frontend: sonnet/medium;
-   - creative-director y legal-compliance: sonnet/low;
+   - creative-director: sonnet/medium; legal-compliance: sonnet/low;
    - project-manager: haiku/low.
    Usa lo más barato que cumpla; sube de nivel solo si falla por razonamiento.
 6. **Delegar para proteger el hilo:** si hay que leer muchos archivos, buscar en todo el repo o producir salida larga, delega en un subagente (`agileforge:<agente>`) y pide un resumen ≤ 150 palabras con rutas. Lanza en paralelo los independientes. No delegues lo trivial ni repitas tú lo delegado.

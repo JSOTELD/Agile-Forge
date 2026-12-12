@@ -22,6 +22,7 @@ tools:
   - mcp__plugin_agileforge_board__list_memories
   - mcp__plugin_agileforge_board__get_memory
 skills:
+  - ci-release-engineering
   - app-portable
   - security-hardening
   - clean-code

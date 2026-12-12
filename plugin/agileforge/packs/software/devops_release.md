@@ -30,6 +30,7 @@ tools:
   - board__list_memories
   - board__get_memory
 skills:
+  - ci-release-engineering
   - app-portable
   - security-hardening
   - clean-code

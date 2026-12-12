@@ -21,10 +21,11 @@ Hay historias sin responsable, bloqueos, capacidad libre o hay que repartir trab
 |---|---|
 | chief-architect | Diseño, contratos, decisiones técnicas |
 | backend / frontend | PHP/PDO, APIs, MCP / interfaz y accesibilidad |
-| qa-security | Pruebas, seguridad y revisión (aprueba) |
+| qa-security | Pruebas, seguridad y revisión (aprueba; role_key `qa_security_guard`) |
 | legal-compliance | Privacidad, licencias y textos legales |
 | creative-director | Marca y contenido |
 | project-manager | Seguimiento, métricas e informes |
+| Otros (tester, devops-release, data-performance, mcp-integrator, a11y-ux-auditor, graph-curator, packs de juego e historia) | Ver `get_role_brief` o el pack del proyecto |
 
 ## Pasos
 1. Lee el tablero: bloqueos, historias en `revision`, capacidad libre por agente.

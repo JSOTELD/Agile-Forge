@@ -215,8 +215,10 @@ switch ($cmd) {
                     exit(1);
                 }
                 $tmp = $target . '.tmp.' . getmypid();
-                if (file_put_contents($tmp, $content) === false || !@rename($tmp, $target)) {
-                    @unlink($tmp);
+                if (file_put_contents($tmp, $content) === false || !rename($tmp, $target)) {
+                    if (is_file($tmp)) {
+                        unlink($tmp);
+                    }
                     file_put_contents($target, $content);
                 }
                 $written++;

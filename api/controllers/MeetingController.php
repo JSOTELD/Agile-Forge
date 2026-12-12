@@ -392,7 +392,9 @@ class MeetingController
         if ($participants && !in_array($roleId, $participants, true)) {
             Bootstrap::fail("El rol '{$roleId}' no participa en la reunión {$meetingId}.", 422);
         }
-        @set_time_limit(400);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(400);
+        }
         $turn = $this->generateTurn($meeting, $role);
 
         if ($stream) {
@@ -400,13 +402,15 @@ class MeetingController
             header('Cache-Control: no-cache, no-transform');
             header('X-Accel-Buffering: no');
             header('Connection: keep-alive');
-            while (@ob_end_flush());
-            @ob_implicit_flush(1);
+            while (ob_get_level() > 0) {
+                ob_end_flush();
+            }
+            ob_implicit_flush(1);
 
             $send = static function (string $event, array $data): void {
                 echo "event: {$event}\n";
                 echo 'data: ' . json_encode($data, JSON_UNESCAPED_UNICODE) . "\n\n";
-                @flush();
+                flush();
             };
 
             $send('start', ['role_id' => $roleId, 'name' => $role['name']]);
@@ -426,7 +430,9 @@ class MeetingController
     public function conclude(string $meetingId): void
     {
         $meeting = $this->loadMeeting($meetingId);
-        @set_time_limit(400);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(400);
+        }
         $result = $this->synthesize($meeting);
         $this->showMeeting($meetingId, ['synthesis' => $result]);
     }
@@ -436,7 +442,9 @@ class MeetingController
     {
         [$type, $topic, $participants] = $this->meetingParams($input);
         $this->requireSomeEngine($participants);
-        @set_time_limit(1200);
+        if (function_exists('set_time_limit')) {
+            set_time_limit(1200);
+        }
         $meeting = $this->createMeeting($type, $topic, $participants);
         foreach ($participants as $role) {
             $this->generateTurn($meeting, $role);
