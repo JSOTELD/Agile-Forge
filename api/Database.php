@@ -408,6 +408,9 @@ SQL;
         self::addColumnIfMissing($pdo, 'tasks', 'handoff_json', 'TEXT');
         self::addColumnIfMissing($pdo, 'tasks', 'git_meta_json', 'TEXT');
         self::addColumnIfMissing($pdo, 'tasks', 'plan_json', 'TEXT');
+        // Directores simultáneos: el lock guarda también qué agente concreto lo tiene, no solo su rol.
+        self::addColumnIfMissing($pdo, 'tasks', 'locked_agent', 'TEXT');
+        self::addColumnIfMissing($pdo, 'file_leases', 'agent_id', 'TEXT');
         self::backfillSprintEnds($pdo);
         self::repairBoardData($pdo);
         self::seedPackRoles($pdo);

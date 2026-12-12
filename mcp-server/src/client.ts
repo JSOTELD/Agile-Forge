@@ -29,6 +29,7 @@ export class ReadClient {
 
   protected headers(extra: Record<string, string> = {}): Record<string, string> {
     const h: Record<string, string> = { Accept: 'application/json', ...extra };
+    if (this.cfg.agentId) h['X-AgileForge-Agent'] = this.cfg.agentId;
     if (this.cfg.token) {
       h.Authorization = `Bearer ${this.cfg.token}`;
       h['X-AgileForge-Token'] = this.cfg.token;

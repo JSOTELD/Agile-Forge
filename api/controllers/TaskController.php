@@ -208,19 +208,11 @@ class TaskController
             }
         }
 
-        // Bug 1: LOCKS (solo el rol dueño del lock vigente o la web pueden moverla)
-        if ($client !== 'web' && !empty($task['locked_by'])) {
-            $lockedAt = Repository::utcTimestamp($task['locked_at'] ?? null) ?? time();
-            if ((time() - $lockedAt) < 1800) {
-                if ($roleKey === null || $roleKey === '' || $roleKey !== $task['locked_by']) {
-                    Bootstrap::fail("La historia está bloqueada por el rol: {$task['locked_by']}", 409);
-                }
-            }
-        }
-
-        $ok = $this->repo->updateTaskStatus($id, $status, $note, $roleKey, $client);
-        if (!$ok) {
-            Bootstrap::fail('No se pudo actualizar el estado de la tarea', 500);
+        // Bug 1: LOCKS. Solo el rol y el agente dueños del lock vigente (o la web) pueden moverla.
+        // La comprobación va dentro de la transacción de updateTaskStatus para que no haya carreras.
+        $res = $this->repo->updateTaskStatus($id, $status, $note, $roleKey, $client, Bootstrap::agentId());
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 500));
         }
 
         if ($status === 'completada') {
@@ -276,7 +268,7 @@ class TaskController
             }
         }
 
-        $res = $this->repo->claimTask($id, $roleKey, $client);
+        $res = $this->repo->claimTask($id, $roleKey, $client, Bootstrap::agentId());
         if (!$res['success']) {
             Bootstrap::jsonResponse(['error' => $res['error']], $res['code'] ?? 400);
         }

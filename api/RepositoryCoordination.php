@@ -179,11 +179,35 @@ trait RepositoryCoordination
         ];
     }
 
-    /** Renueva el lock activo de una historia (TTL 30 min) y extiende sus file_leases activos. */
-    public function heartbeatTask(string $id, string $roleKey, string $client = 'mcp'): array
+    /**
+     * ¿Choca la petición con el lock vigente de la historia? Devuelve el mensaje de error o null si puede seguir.
+     * Un lock vence a los 30 min. Otro rol choca siempre; dentro del mismo rol choca un agente distinto del que
+     * tomó la historia (varios directores IA del mismo rol a la vez). El panel web (humano) no queda bloqueado por agente.
+     */
+    public static function lockConflict(array $task, string $roleKey, ?string $agentId, string $client): ?string
     {
-        return Database::transaction(function (PDO $pdo) use ($id, $roleKey, $client) {
-            $stmt = $pdo->prepare("SELECT id, status, locked_by, locked_at FROM tasks WHERE id = ?");
+        if (empty($task['locked_by'])) {
+            return null;
+        }
+        $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
+        if ((time() - $lockedAt) >= 1800) {
+            return null;
+        }
+        if ($task['locked_by'] !== $roleKey) {
+            return "La historia está bloqueada por el rol: {$task['locked_by']}";
+        }
+        $holder = trim((string)($task['locked_agent'] ?? ''));
+        if ($holder !== '' && $client !== 'web' && $agentId !== $holder) {
+            return "La historia está bloqueada por otro agente del rol {$task['locked_by']}: {$holder}";
+        }
+        return null;
+    }
+
+    /** Renueva el lock activo de una historia (TTL 30 min) y extiende sus file_leases activos. */
+    public function heartbeatTask(string $id, string $roleKey, string $client = 'mcp', ?string $agentId = null): array
+    {
+        return Database::transaction(function (PDO $pdo) use ($id, $roleKey, $client, $agentId) {
+            $stmt = $pdo->prepare("SELECT id, status, locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $task = $stmt->fetch();
             $stmt->closeCursor();
@@ -193,15 +217,12 @@ trait RepositoryCoordination
             if (($task['status'] ?? '') !== 'en_progreso') {
                 return ['success' => false, 'error' => "Solo se puede renovar heartbeat de historias en_progreso (estado actual: {$task['status']}).", 'code' => 409];
             }
-            if (!empty($task['locked_by']) && $task['locked_by'] !== $roleKey) {
-                $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
-                if ((time() - $lockedAt) < 1800) {
-                    return ['success' => false, 'error' => "La historia está bloqueada por el rol: {$task['locked_by']}", 'code' => 409];
-                }
+            if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
+                return ['success' => false, 'error' => $err, 'code' => 409];
             }
 
-            $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-                ->execute([$roleKey, $id]);
+            $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_agent = COALESCE(?, locked_agent), locked_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                ->execute([$roleKey, $agentId, $id]);
 
             $newExpiry = gmdate('Y-m-d H:i:s', time() + 3600);
             $lStmt = $pdo->prepare("UPDATE file_leases SET expires_at = ? WHERE task_id = ? AND role_key = ?");
@@ -212,6 +233,7 @@ trait RepositoryCoordination
                 'success'        => true,
                 'task_id'        => $id,
                 'locked_by'      => $roleKey,
+                'locked_agent'   => $agentId ?? ($task['locked_agent'] ?? null),
                 'ttl_seconds'    => 1800,
                 'leases_renewed' => $leasesRenewed,
             ];
@@ -219,9 +241,9 @@ trait RepositoryCoordination
     }
 
     /** Registra un contrato de traspaso estructurado (handoff), libera lock y leases de archivos. */
-    public function handoffTask(string $id, string $fromRole, array $data, string $client = 'mcp'): array
+    public function handoffTask(string $id, string $fromRole, array $data, string $client = 'mcp', ?string $agentId = null): array
     {
-        return Database::transaction(function (PDO $pdo) use ($id, $fromRole, $data, $client) {
+        return Database::transaction(function (PDO $pdo) use ($id, $fromRole, $data, $client, $agentId) {
             $stmt = $pdo->prepare("SELECT * FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $task = $stmt->fetch();
@@ -229,11 +251,8 @@ trait RepositoryCoordination
             if (!$task) {
                 return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
             }
-            if (!empty($task['locked_by']) && $task['locked_by'] !== $fromRole) {
-                $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
-                if ((time() - $lockedAt) < 1800) {
-                    return ['success' => false, 'error' => "La historia está bloqueada por el rol: {$task['locked_by']}", 'code' => 409];
-                }
+            if (($err = self::lockConflict($task, $fromRole, $agentId, $client)) !== null) {
+                return ['success' => false, 'error' => $err, 'code' => 409];
             }
 
             $toRole = !empty($data['to_role']) ? trim((string)$data['to_role']) : null;
@@ -257,7 +276,7 @@ trait RepositoryCoordination
             }
 
             $uStmt = $pdo->prepare(
-                "UPDATE tasks SET handoff_json = ?, git_meta_json = ?, assigned_to = ?, locked_by = NULL, locked_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+                "UPDATE tasks SET handoff_json = ?, git_meta_json = ?, assigned_to = ?, locked_by = NULL, locked_agent = NULL, locked_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
             );
             $uStmt->execute([json_encode($handoff, JSON_UNESCAPED_UNICODE), $gitMetaJson, $newAssignee, $id]);
 
@@ -300,7 +319,7 @@ trait RepositoryCoordination
         $now = gmdate('Y-m-d H:i:s');
         $this->db->prepare("DELETE FROM file_leases WHERE expires_at <= ?")->execute([$now]);
 
-        $sql = "SELECT id, project_id, task_id, role_key, file_path, branch, worktree_path, expires_at, created_at
+        $sql = "SELECT id, project_id, task_id, role_key, agent_id, file_path, branch, worktree_path, expires_at, created_at
                 FROM file_leases WHERE project_id = ?";
         $params = [$pid];
         if ($taskId !== null && trim($taskId) !== '') {
@@ -315,6 +334,7 @@ trait RepositoryCoordination
             $leases[] = [
                 'task_id'       => $r['task_id'],
                 'role_key'      => $r['role_key'],
+                'agent_id'      => $r['agent_id'] ?: null,
                 'file_path'     => $r['file_path'],
                 'branch'        => $r['branch'] ?: null,
                 'worktree_path' => $r['worktree_path'] ?: null,
@@ -325,7 +345,7 @@ trait RepositoryCoordination
     }
 
     /** Reserva archivos para una historia evitando colisiones entre agentes en paralelo. */
-    public function reserveFiles(string $taskId, string $roleKey, array $files, int $ttlMinutes = 60, ?string $branch = null, ?string $worktreePath = null, string $client = 'mcp'): array
+    public function reserveFiles(string $taskId, string $roleKey, array $files, int $ttlMinutes = 60, ?string $branch = null, ?string $worktreePath = null, string $client = 'mcp', ?string $agentId = null): array
     {
         $ttlMinutes = max(5, min(240, $ttlMinutes));
         $normalized = [];
@@ -339,13 +359,17 @@ trait RepositoryCoordination
             return ['success' => false, 'error' => 'files debe contener al menos una ruta de archivo válida', 'code' => 422];
         }
 
-        return Database::transaction(function (PDO $pdo) use ($taskId, $roleKey, $normalized, $ttlMinutes, $branch, $worktreePath, $client) {
-            $stmt = $pdo->prepare("SELECT id, project_id, git_meta_json FROM tasks WHERE id = ?");
+        return Database::transaction(function (PDO $pdo) use ($taskId, $roleKey, $normalized, $ttlMinutes, $branch, $worktreePath, $client, $agentId) {
+            $stmt = $pdo->prepare("SELECT id, project_id, git_meta_json, locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
             $stmt->execute([$taskId]);
             $task = $stmt->fetch();
             $stmt->closeCursor();
             if (!$task) {
                 return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
+            }
+            // Solo quien tiene la historia reserva archivos en su nombre (evita reservas sobre historias ajenas)
+            if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
+                return ['success' => false, 'error' => $err, 'code' => 409];
             }
             $pid = (string)($task['project_id'] ?: 'default');
             $now = gmdate('Y-m-d H:i:s');
@@ -357,7 +381,7 @@ trait RepositoryCoordination
             // Detectar conflictos con otras historias del mismo proyecto
             $placeholders = implode(',', array_fill(0, count($normalized), '?'));
             $cStmt = $pdo->prepare(
-                "SELECT file_path, task_id, role_key, expires_at FROM file_leases
+                "SELECT file_path, task_id, role_key, agent_id, expires_at FROM file_leases
                  WHERE project_id = ? AND file_path IN ({$placeholders}) AND task_id != ?"
             );
             $cStmt->execute([$pid, ...$normalized, $taskId]);
@@ -376,17 +400,18 @@ trait RepositoryCoordination
             }
 
             $upsert = $pdo->prepare(
-                "INSERT INTO file_leases (project_id, task_id, role_key, file_path, branch, worktree_path, expires_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)
+                "INSERT INTO file_leases (project_id, task_id, role_key, agent_id, file_path, branch, worktree_path, expires_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(project_id, file_path) DO UPDATE SET
                    task_id = excluded.task_id,
                    role_key = excluded.role_key,
+                   agent_id = excluded.agent_id,
                    branch = COALESCE(excluded.branch, file_leases.branch),
                    worktree_path = COALESCE(excluded.worktree_path, file_leases.worktree_path),
                    expires_at = excluded.expires_at"
             );
             foreach ($normalized as $fp) {
-                $upsert->execute([$pid, $taskId, $roleKey, $fp, $branch, $worktreePath, $expiresAt]);
+                $upsert->execute([$pid, $taskId, $roleKey, $agentId, $fp, $branch, $worktreePath, $expiresAt]);
             }
 
             if ($branch !== null || $worktreePath !== null) {
@@ -401,6 +426,7 @@ trait RepositoryCoordination
                 'success'    => true,
                 'task_id'    => $taskId,
                 'role_key'   => $roleKey,
+                'agent_id'   => $agentId,
                 'reserved'   => $normalized,
                 'expires_at' => self::iso($expiresAt),
             ];
@@ -408,9 +434,20 @@ trait RepositoryCoordination
     }
 
     /** Libera las reservas de archivos de una historia (todas o una lista específica). */
-    public function releaseFileLeases(string $taskId, ?array $files = null): array
+    public function releaseFileLeases(string $taskId, ?array $files = null, ?string $roleKey = null, string $client = 'mcp', ?string $agentId = null): array
     {
-        return Database::transaction(function (PDO $pdo) use ($taskId, $files) {
+        return Database::transaction(function (PDO $pdo) use ($taskId, $files, $roleKey, $client, $agentId) {
+            // Liberar es cosa de quien tiene la historia (o del panel web): un director ajeno no suelta reservas de otro
+            if ($client !== 'web') {
+                $tStmt = $pdo->prepare("SELECT locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
+                $tStmt->execute([$taskId]);
+                $task = $tStmt->fetch() ?: [];
+                $tStmt->closeCursor();
+                $who = $roleKey !== null && $roleKey !== '' ? $roleKey : (string)($task['locked_by'] ?? '');
+                if ($task && ($err = self::lockConflict($task, $who, $agentId, $client)) !== null) {
+                    return ['success' => false, 'error' => $err, 'code' => 409];
+                }
+            }
             if (is_array($files) && !empty($files)) {
                 $normalized = array_values(array_filter(array_map([self::class, 'normalizeLeasePath'], $files)));
                 if (empty($normalized)) {

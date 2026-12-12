@@ -46,7 +46,7 @@ trait RepositoryReadModels
         $pid = (string)($this->resolveProject($projectId)['id'] ?? 'default');
         [$cl, $params] = $this->projectClause('t.project_id', $pid);
         $sql = "SELECT t.id, t.title, t.status, t.assigned_to, r.name AS role_name, r.avatar, t.story_points, t.priority,
-                       t.locked_by, t.locked_at, t.depends_on_json, t.handoff_json, t.plan_json, t.updated_at
+                       t.locked_by, t.locked_at, t.locked_agent, t.depends_on_json, t.handoff_json, t.plan_json, t.updated_at
                 FROM tasks t LEFT JOIN roles r ON r.id = t.assigned_to WHERE {$cl}";
         foreach (['status' => 't.status', 'role' => 't.assigned_to', 'priority' => 't.priority'] as $f => $col) {
             if (!empty($filters[$f]) && is_string($filters[$f])) {
@@ -74,6 +74,7 @@ trait RepositoryReadModels
                 'priority'     => $r['priority'],
                 'locked_by'    => ($r['locked_by'] ?? '') !== '' ? $r['locked_by'] : null,
                 'locked_at'    => self::iso($r['locked_at'] ?? null),
+                'locked_agent' => ($r['locked_agent'] ?? '') !== '' ? $r['locked_agent'] : null,
                 'updated_at'   => self::iso($r['updated_at'] ?? null),
             ];
             if (!empty($deps)) {
@@ -270,7 +271,7 @@ trait RepositoryReadModels
             $t['title'] = self::clip($t['title'], 64);
             $t['role_name'] = trim(preg_split('/\s*[&,\/]\s*/u', (string)$t['role_name'])[0]);
             unset($t['updated_at']);
-            foreach (['locked_by', 'locked_at'] as $k) {
+            foreach (['locked_by', 'locked_at', 'locked_agent'] as $k) {
                 if ($t[$k] === null) {
                     unset($t[$k]);
                 }

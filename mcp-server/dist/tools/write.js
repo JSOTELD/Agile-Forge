@@ -38,6 +38,15 @@ export function registerWriteTools(server, c) {
             },
             annotations: WRITE,
         }, (a) => post(`tasks/${enc(a.task_id)}/claim`, { role_key: a.role_key, client: a.client || dflt }));
+        server.registerTool('claim_next_task', {
+            description: 'Toma de forma atómica la siguiente historia libre del rol (backlog, sin dependencias pendientes, por prioridad) y la bloquea para este agente. Úsala en vez de get_next_task + claim_task cuando varios directores trabajan a la vez: dos agentes nunca reciben la misma historia. Devuelve task:null si no queda nada.',
+            inputSchema: {
+                role_key: z.string().max(20000).describe('Rol que la toma (debe existir y poder tomar historias)'),
+                project: z.string().max(20000).optional().describe('ID de proyecto (por defecto el activo)'),
+                client: z.string().max(20000).optional().describe('Cliente, ej. claude-code o gemini-cli'),
+            },
+            annotations: WRITE,
+        }, (a) => post('tasks/next/claim', { role_key: a.role_key, project: a.project, client: a.client || dflt }));
         server.registerTool('heartbeat_task', {
             description: 'Renueva el lock de una historia en_progreso (TTL 30 min) y extiende sus reservas de archivos activas durante ejecuciones largas.',
             inputSchema: {

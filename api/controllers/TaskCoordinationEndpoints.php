@@ -30,6 +30,36 @@ trait TaskCoordinationEndpoints
         Bootstrap::jsonResponse(['success' => true] + $res, 200, false);
     }
 
+    /** Toma atómicamente la siguiente historia libre del rol (elegir + bloquear en una sola transacción). */
+    public function claimNext(array $input, string $client = 'mcp'): void
+    {
+        $roleKey = trim((string)($input['role_key'] ?? $input['role'] ?? ''));
+        if ($roleKey === '' || !$this->repo->roleExists($roleKey)) {
+            Bootstrap::fail("El rol '{$roleKey}' no existe o está vacío", 422);
+        }
+        $project = isset($input['project']) && is_string($input['project']) && $input['project'] !== '' ? $input['project'] : null;
+        if ($client !== 'web') {
+            $active = (string)($this->repo->getActiveProject()['id'] ?? 'default');
+            if ($project !== null && $project !== $active) {
+                Bootstrap::fail("El proyecto '{$project}' no es el proyecto activo '{$active}'. Cambia de proyecto o usa el panel web.", 409);
+            }
+            $project = $active;
+            $reg = $this->registryFor(['project_id' => $project]);
+            if (!$reg->has($roleKey, 'can_claim_tasks')) {
+                Bootstrap::fail("El rol '{$roleKey}' no tiene la capacidad can_claim_tasks: no puede tomar historias (pueden: {$this->rolesWith($reg, 'can_claim_tasks')}).", 403);
+            }
+        }
+        try {
+            $res = $this->repo->claimNextTask($project, $roleKey, $client, Bootstrap::agentId());
+        } catch (\InvalidArgumentException $e) {
+            Bootstrap::fail($e->getMessage(), 404);
+        }
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
+        }
+        Bootstrap::jsonResponse($res);
+    }
+
     /** Renueva el lock de una historia en progreso y sus reservas de archivos. */
     public function heartbeat(string $id, string $roleKey, string $client = 'mcp'): void
     {
@@ -47,7 +77,7 @@ trait TaskCoordinationEndpoints
                 Bootstrap::fail("La historia '{$id}' pertenece al proyecto '{$task['project_id']}', no al proyecto activo '{$activeId}'.", 409);
             }
         }
-        $res = $this->repo->heartbeatTask($id, $roleKey, $client);
+        $res = $this->repo->heartbeatTask($id, $roleKey, $client, Bootstrap::agentId());
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
         }
@@ -105,7 +135,7 @@ trait TaskCoordinationEndpoints
             'git_meta'          => is_array($input['git_meta'] ?? null) ? $input['git_meta'] : null,
         ];
 
-        $res = $this->repo->handoffTask($id, $fromRole, $data, $client);
+        $res = $this->repo->handoffTask($id, $fromRole, $data, $client, Bootstrap::agentId());
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
         }
@@ -150,7 +180,7 @@ trait TaskCoordinationEndpoints
         $branch = isset($input['branch']) && is_string($input['branch']) && trim($input['branch']) !== '' ? trim($input['branch']) : null;
         $worktree = isset($input['worktree_path']) && is_string($input['worktree_path']) && trim($input['worktree_path']) !== '' ? trim($input['worktree_path']) : null;
 
-        $res = $this->repo->reserveFiles($id, $roleKey, $files, $ttl, $branch, $worktree, $client);
+        $res = $this->repo->reserveFiles($id, $roleKey, $files, $ttl, $branch, $worktree, $client, Bootstrap::agentId());
         if (!$res['success']) {
             Bootstrap::fail($res['error'], (int)($res['code'] ?? 409), isset($res['conflicts']) ? ['conflicts' => $res['conflicts']] : []);
         }
@@ -171,7 +201,11 @@ trait TaskCoordinationEndpoints
             }
         }
         $files = isset($input['files']) && is_array($input['files']) ? $input['files'] : null;
-        $res = $this->repo->releaseFileLeases($id, $files);
+        $roleKey = trim((string)($input['role_key'] ?? $input['role'] ?? ''));
+        $res = $this->repo->releaseFileLeases($id, $files, $roleKey !== '' ? $roleKey : null, $client, Bootstrap::agentId());
+        if (!$res['success']) {
+            Bootstrap::fail($res['error'], (int)($res['code'] ?? 409));
+        }
         Bootstrap::jsonResponse($res);
     }
 

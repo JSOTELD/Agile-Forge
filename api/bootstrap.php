@@ -555,8 +555,33 @@ class Bootstrap
     }
 
     /** Degrada client "web" a "api" si la petición no demuestra venir del panel. */
+    /** Identidad del agente concreto que hace la petición (dos directores del mismo rol son agentes distintos). */
+    private static ?string $agentId = null;
+
+    /** Normaliza un agent_id: 1-120 caracteres [A-Za-z0-9._:@/-]; cualquier otra cosa se descarta. */
+    public static function normalizeAgentId($raw): ?string
+    {
+        if (!is_string($raw)) {
+            return null;
+        }
+        $v = trim($raw);
+        if ($v === '' || strlen($v) > 120 || !preg_match('#^[A-Za-z0-9._:@/-]+$#', $v)) {
+            return null;
+        }
+        return $v;
+    }
+
+    /** agent_id del cuerpo JSON o, si no viene, de la cabecera X-AgileForge-Agent. Null si el cliente no lo declara. */
+    public static function agentId(): ?string
+    {
+        return self::$agentId ?? self::normalizeAgentId($_SERVER['HTTP_X_AGILEFORGE_AGENT'] ?? null);
+    }
+
     public static function sanitizeClient(array $input): array
     {
+        if (array_key_exists('agent_id', $input)) {
+            self::$agentId = self::normalizeAgentId($input['agent_id']);
+        }
         if (isset($input['client']) && strtolower(trim((string)$input['client'])) === 'web' && !self::isWebClient()) {
             $input['client'] = 'api';
         }

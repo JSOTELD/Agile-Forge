@@ -8,7 +8,7 @@ import { BASE, TOKEN, VIEW_TOKEN, ROOT, newTask } from './helpers.mjs';
 const CONTROL = path.join(ROOT, 'plugin', 'agileforge', 'server', 'agileforge-mcp.mjs');
 const VISTA = path.join(ROOT, 'plugin', 'agileforge-vista', 'server', 'agileforge-vista-mcp.mjs');
 const READ_TOOLS = ['get_overview', 'get_sprint_status', 'list_tasks', 'get_task', 'get_next_task', 'list_meetings', 'get_meeting', 'list_decisions', 'get_activity', 'get_role_brief', 'list_memories', 'get_memory', 'search_board', 'list_file_leases', 'list_standards', 'get_standard'];
-const WRITE_TOOLS = ['create_task', 'claim_task', 'heartbeat_task', 'submit_plan', 'approve_plan', 'link_git', 'import_prd', 'handoff_task', 'update_task_status', 'add_comment', 'submit_for_review', 'review_task', 'reserve_files', 'release_files', 'start_meeting', 'add_meeting_turn', 'close_meeting', 'record_decision', 'start_sprint', 'report_usage', 'remember', 'forget', 'list_projects', 'switch_project'];
+const WRITE_TOOLS = ['create_task', 'claim_task', 'claim_next_task', 'heartbeat_task', 'submit_plan', 'approve_plan', 'link_git', 'import_prd', 'handoff_task', 'update_task_status', 'add_comment', 'submit_for_review', 'review_task', 'reserve_files', 'release_files', 'start_meeting', 'add_meeting_turn', 'close_meeting', 'record_decision', 'start_sprint', 'report_usage', 'remember', 'forget', 'list_projects', 'switch_project'];
 
 /** Cliente MCP mínimo por stdio (JSON-RPC delimitado por saltos de línea). */
 function connect(bundle, extraEnv) {

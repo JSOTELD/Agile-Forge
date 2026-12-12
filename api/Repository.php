@@ -359,16 +359,32 @@ class Repository
         return $row;
     }
 
-    public function updateTaskStatus(string $id, string $status, ?string $note = null, ?string $roleKey = null, ?string $client = 'api'): bool
+    /**
+     * Cambia el estado de una historia. Devuelve ['success' => bool, 'error' => ?, 'code' => ?].
+     * Fuera del panel web, el lock vigente se comprueba dentro de la transacción (rol y agente concreto).
+     */
+    public function updateTaskStatus(string $id, string $status, ?string $note = null, ?string $roleKey = null, ?string $client = 'api', ?string $agentId = null): array
     {
         $validStatuses = ['backlog', 'en_progreso', 'revision', 'completada'];
         if (!in_array($status, $validStatuses, true)) {
-            return false;
+            return ['success' => false, 'error' => "Estado inválido: '{$status}'.", 'code' => 422];
         }
 
-        return Database::transaction(function (PDO $pdo) use ($id, $status, $note, $roleKey, $client) {
+        return Database::transaction(function (PDO $pdo) use ($id, $status, $note, $roleKey, $client, $agentId) {
+            if ($client !== 'web') {
+                $lStmt = $pdo->prepare("SELECT locked_by, locked_at, locked_agent FROM tasks WHERE id = ?");
+                $lStmt->execute([$id]);
+                $lock = $lStmt->fetch();
+                $lStmt->closeCursor();
+                if (!$lock) {
+                    return ['success' => false, 'error' => 'Historia de usuario no encontrada', 'code' => 404];
+                }
+                if (($err = self::lockConflict($lock, (string)$roleKey, $agentId, (string)$client)) !== null) {
+                    return ['success' => false, 'error' => $err, 'code' => 409];
+                }
+            }
             // ADR-004: el lock se libera al pasar a completada o backlog
-            $release = in_array($status, ['completada', 'backlog'], true) ? ', locked_by = NULL, locked_at = NULL' : '';
+            $release = in_array($status, ['completada', 'backlog'], true) ? ', locked_by = NULL, locked_agent = NULL, locked_at = NULL' : '';
             $stmt = $pdo->prepare("UPDATE tasks SET status = ?{$release}, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
             $stmt->execute([$status, $id]);
             if (in_array($status, ['completada', 'backlog'], true)) {
@@ -392,7 +408,7 @@ class Repository
                 ]);
             }
 
-            return true;
+            return ['success' => true];
         });
     }
 
@@ -403,13 +419,13 @@ class Repository
         return (int)$stmt->fetchColumn() > 0;
     }
 
-    public function claimTask(string $id, string $roleKey, string $client = 'mcp'): array
+    public function claimTask(string $id, string $roleKey, string $client = 'mcp', ?string $agentId = null): array
     {
         if (!$this->roleExists($roleKey)) {
             return ['success' => false, 'error' => "El rol '{$roleKey}' no existe", 'code' => 422];
         }
 
-        return Database::transaction(function (PDO $pdo) use ($id, $roleKey, $client) {
+        return Database::transaction(function (PDO $pdo) use ($id, $roleKey, $client, $agentId) {
             $stmt = $pdo->prepare("SELECT * FROM tasks WHERE id = ?");
             $stmt->execute([$id]);
             $task = $stmt->fetch();
@@ -463,28 +479,52 @@ class Repository
                 }
             }
 
-            // Verificar lock existente
-            if (!empty($task['locked_by']) && $task['locked_by'] !== $roleKey) {
-                // locked_at es CURRENT_TIMESTAMP de SQLite (UTC): se interpreta como UTC, no con la zona horaria de PHP
-                $lockedAt = self::utcTimestamp($task['locked_at'] ?? null) ?? time();
-                // Lock expira en 30 minutos si no se renueva
-                if ((time() - $lockedAt) < 1800) {
-                    return [
-                        'success' => false,
-                        'error'   => "La tarea ya está bloqueada por el rol: {$task['locked_by']}",
-                        'code'    => 409
-                    ];
-                }
+            // Verificar lock existente (rol y, con varios directores del mismo rol, agente concreto; vence a los 30 min)
+            if (($err = self::lockConflict($task, $roleKey, $agentId, $client)) !== null) {
+                return ['success' => false, 'error' => $err, 'code' => 409];
             }
 
-            $uStmt = $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_at = CURRENT_TIMESTAMP, status = 'en_progreso', assigned_to = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
-            $uStmt->execute([$roleKey, $roleKey, $id]);
+            return $this->writeClaim($pdo, $id, $roleKey, $client, $agentId, 'claim_task');
+        });
+    }
 
-            $eStmt = $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, ?, ?)");
-            $payload = json_encode(['action' => 'claim_task', 'role' => $roleKey], JSON_UNESCAPED_UNICODE);
-            $eStmt->execute([$id, $roleKey, $client, 'claimed', $payload]);
+    /** Escribe el lock de una historia y su evento 'claimed'. Llamar solo dentro de Database::transaction. */
+    private function writeClaim(PDO $pdo, string $id, string $roleKey, string $client, ?string $agentId, string $action): array
+    {
+        $uStmt = $pdo->prepare("UPDATE tasks SET locked_by = ?, locked_agent = ?, locked_at = CURRENT_TIMESTAMP, status = 'en_progreso', assigned_to = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+        $uStmt->execute([$roleKey, $agentId, $roleKey, $id]);
 
-            return ['success' => true, 'task_id' => $id, 'locked_by' => $roleKey];
+        $eStmt = $pdo->prepare("INSERT INTO task_events (task_id, role_key, client, event_type, payload_json) VALUES (?, ?, ?, ?, ?)");
+        $payload = json_encode(['action' => $action, 'role' => $roleKey, 'agent_id' => $agentId], JSON_UNESCAPED_UNICODE);
+        $eStmt->execute([$id, $roleKey, $client, 'claimed', $payload]);
+
+        return ['success' => true, 'task_id' => $id, 'locked_by' => $roleKey, 'locked_agent' => $agentId];
+    }
+
+    /**
+     * Toma atómicamente la siguiente historia libre del rol (backlog, sin dependencias pendientes, por prioridad).
+     * Elegir y bloquear ocurren en la misma transacción BEGIN IMMEDIATE: dos directores nunca reciben la misma historia.
+     */
+    public function claimNextTask(?string $projectId, string $roleKey, string $client = 'mcp', ?string $agentId = null): array
+    {
+        if (!$this->roleExists($roleKey)) {
+            return ['success' => false, 'error' => "El rol '{$roleKey}' no existe", 'code' => 422];
+        }
+        return Database::transaction(function (PDO $pdo) use ($projectId, $roleKey, $client, $agentId) {
+            $next = $this->getNextUnblockedTask($projectId, $roleKey);
+            if (empty($next['task'])) {
+                return [
+                    'success'       => true,
+                    'task'          => null,
+                    'project_id'    => $next['project_id'],
+                    'blocked_count' => $next['blocked_count'],
+                ];
+            }
+            $id = (string)$next['task']['id'];
+            $res = $this->writeClaim($pdo, $id, $roleKey, $client, $agentId, 'claim_next_task');
+            $task = $next['task'];
+            $task['status'] = 'en_progreso';
+            return $res + ['task' => $task, 'project_id' => $next['project_id'], 'blocked_count' => $next['blocked_count']];
         });
     }
 

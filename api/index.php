@@ -166,6 +166,9 @@ if ($res === 'tasks') {
         }
     } elseif ($taskId === 'next' && $subAction === null && $method === 'GET') {
         $taskCtrl->next($_GET);
+    } elseif ($taskId === 'next' && $subAction === 'claim' && $method === 'POST') {
+        $input = Bootstrap::requireJsonBody();
+        $taskCtrl->claimNext($input, (string)($input['client'] ?? 'mcp'));
     } elseif ($taskId === 'batch' && $subAction === null && $method === 'POST') {
         $taskCtrl->batchCreate(Bootstrap::requireJsonBody());
     } else {
@@ -343,6 +346,7 @@ Bootstrap::jsonResponse([
         'GET  /api/tasks[?compact=1]',
         'GET  /api/tasks/{id}',
         'POST /api/tasks/{id}/claim',
+        'POST /api/tasks/next/claim',
         'POST /api/tasks/{id}/status',
         'POST /api/tasks/{id}/submit-review',
         'POST /api/tasks/{id}/review',

@@ -48,6 +48,8 @@ export interface Config {
   tokenOrigin: string;
   tokenKind: 'completo' | 'vista' | 'ninguno';
   client: string;
+  /** Identidad del agente concreto (varios directores del mismo rol en paralelo). */
+  agentId: string;
   engineTools: boolean;
   toolsets: Set<string> | null;
   toolsetsRaw: string;
@@ -219,10 +221,21 @@ export function loadConfig(mode: Mode): Config {
     tokenOrigin: token ? tokenOrigin : 'no configurado',
     tokenKind,
     client: clean(env.AGILEFORGE_CLIENT) || 'claude-code',
+    agentId: agentIdFrom(clean(env.AGILEFORGE_AGENT_ID), clean(env.AGILEFORGE_CLIENT) || 'claude-code'),
     engineTools: clean(env.AGILEFORGE_ENGINE_TOOLS).toLowerCase() === 'on',
     toolsets,
     toolsetsRaw: toolsets ? [...toolsets].sort().join(',') : 'all',
   };
+}
+
+/**
+ * Identidad del agente: AGILEFORGE_AGENT_ID si es válida; si no, `<cliente>-<pid>-<aleatorio>`.
+ * El servidor la usa para que dos directores del mismo rol no se pisen los locks.
+ */
+export function agentIdFrom(raw: string, client: string): string {
+  if (/^[A-Za-z0-9._:@/-]{1,120}$/.test(raw)) return raw;
+  const base = client.replace(/[^A-Za-z0-9._:@/-]/g, '').slice(0, 60) || 'agente';
+  return `${base}-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /** Modo pedido por AGILEFORGE_MODE (el bundle completo puede degradarse a lector, nunca al revés). */

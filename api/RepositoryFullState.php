@@ -133,6 +133,7 @@ trait RepositoryFullState
                 'prompt_template' => $row['prompt_template'],
                 'locked_by'       => $row['locked_by'] ?? null,
                 'locked_at'       => $row['locked_at'] ?? null,
+                'locked_agent'    => $row['locked_agent'] ?? null,
                 'review_evidence' => json_decode((string)($row['review_evidence_json'] ?? ''), true) ?: null,
             ];
         }
@@ -158,6 +159,7 @@ trait RepositoryFullState
                     'prompt_template' => $row['prompt_template'],
                     'locked_by'       => $row['locked_by'] ?? null,
                     'locked_at'       => $row['locked_at'] ?? null,
+                    'locked_agent'    => $row['locked_agent'] ?? null,
                     'review_evidence' => json_decode((string)($row['review_evidence_json'] ?? ''), true) ?: null,
                 ];
             }
